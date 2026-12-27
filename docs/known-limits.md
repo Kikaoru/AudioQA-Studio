@@ -1,5 +1,7 @@
 # Test results and known limits
 
+V8 adds a native C++ backend. Loudness and true peak are still uncertified. Native resampling is a windowed-sinc interpolator. Chunked offline processing is not real-time.
+
 ## Tests
 
 Run:

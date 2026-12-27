@@ -1,8 +1,49 @@
-
+# Python
 .venv/
 venv/
 __pycache__/
-*.pyc
-.env
-build/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 dist/
+*.egg
+
+# Native / CMake
+build/
+native/build/
+native/build-win/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+*.o
+*.obj
+*.a
+*.lib
+*.dll
+*.pdb
+*.ilk
+*.exp
+*.so
+*.dylib
+*.pyd
+
+# Secrets and local env
+.env
+.env.*
+*.pem
+*.key
+secrets/
+credentials.json
+
+# App output
+runs/
+data/demo_library/
+data/clean_ci/
+
+# Editors
+.idea/
+.vscode/
+*.user

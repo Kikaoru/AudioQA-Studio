@@ -1,0 +1,23 @@
+repos:
+  - repo: local
+    hooks:
+      - id: block-large-files
+        name: block files over 50 MB
+        entry: python scripts/check_large_files.py
+        language: system
+        pass_filenames: true
+      - id: block-secrets
+        name: block obvious secrets
+        entry: python scripts/check_secrets.py
+        language: system
+        pass_filenames: true
+      - id: block-venv-build
+        name: block venv and build artifacts
+        entry: python scripts/check_blocked_paths.py
+        language: system
+        pass_filenames: true
+      - id: python-syntax
+        name: basic Python syntax check
+        entry: python -m py_compile
+        language: system
+        types: [python]

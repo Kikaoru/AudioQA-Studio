@@ -1,5 +1,7 @@
 # Architecture
 
+See [ARCHITECTURE.md](../ARCHITECTURE.md) for the V8 native engine. The V7 notes below still describe the Python application modules.
+
 AudioQA Studio V7 reuses the existing `audioqa` package. New work is split into modules instead of replacing the scan and repair core.
 
 ## Existing core

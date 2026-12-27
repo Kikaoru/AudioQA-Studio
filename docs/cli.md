@@ -2,6 +2,8 @@
 
 Install the package, then use `audioqa`.
 
+V8 commands: `audioqa backend`, `audioqa tools`, `audioqa benchmark --files 100`, and `--backend auto|native|python`.
+
 ## Scan
 
 ```bash

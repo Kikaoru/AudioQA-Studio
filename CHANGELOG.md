@@ -1,5 +1,25 @@
 # Changelog
 
+## 8.0.0
+
+AudioQA Studio V8 adds a native C++ DSP engine and keeps the V7 studio, CLI, asset library, detection, repair, and reports.
+
+### Added
+
+- C++17 DSP core: `AudioBuffer`, analysis, FFT/STFT, biquad filters, resampling, repair, pipeline, and a ring buffer for later streaming work.
+- pybind11 module with NumPy input/output, GIL release on long kernels, and C++ exceptions mapped to Python.
+- Unified backend manager: `auto`, `native`, and `python`. If the extension cannot load, the process falls back to Python and reports the active backend.
+- Chunked offline helpers, cancel/progress pipeline, and structured Agent/MCP tools.
+- Studio panels for backend selection, performance, before/after metrics, and the benchmark file.
+- CLI commands `backend`, `tools`, and `benchmark`, plus `--backend`.
+- Accuracy tests, C++ tests, CMake build, Windows build script, GitHub Actions native build, `.gitignore`, and pre-commit checks.
+
+### Compatibility
+
+- `from audioqa.dsp import ...` still works.
+- Original audio is still never overwritten by default.
+- Loudness and true peak remain uncertified approximations.
+
 ## 7.0.0
 
 AudioQA Studio V7 keeps the existing detection, repair, CLI, and desktop studio, and adds a project-oriented asset workflow.

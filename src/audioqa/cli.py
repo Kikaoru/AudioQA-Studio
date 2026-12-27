@@ -59,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Game audio asset quality analysis and non-destructive repair",
     )
     parser.add_argument("--version", action="version", version=f"AudioQA {__version__}")
+    parser.add_argument("--backend", choices=["auto", "native", "python"], default=None, help="DSP backend")
     sub = parser.add_subparsers(dest="command", required=True)
 
     scan = sub.add_parser("scan", help="Scan an audio library and write reports")
@@ -119,7 +120,24 @@ def main(argv: list[str] | None = None) -> int:
     engine_cmd.add_argument("engine", choices=["unity", "unreal", "wwise", "fmod"])
     engine_cmd.add_argument("project", type=Path)
 
+    backend_cmd = sub.add_parser("backend", help="Show or select the DSP backend")
+    backend_cmd.add_argument("--set", dest="backend_name", choices=["auto", "native", "python"])
+
+    tools_cmd = sub.add_parser("tools", help="List structured Agent/MCP tool definitions")
+    tools_cmd.add_argument("--name", help="Show one tool")
+
+    bench_cmd = sub.add_parser("benchmark", help="Run measured Python vs native DSP benchmarks")
+    bench_cmd.add_argument("--output", type=Path, default=Path("BENCHMARKS.md"))
+    bench_cmd.add_argument("--files", type=int, default=100, help="Batch file count; larger counts run only if they fit")
+
     args = parser.parse_args(argv)
+
+    from audioqa.dsp.backend import backend_status, select_backend
+
+    if getattr(args, "backend", None):
+        select_backend(args.backend, announce=True)
+    else:
+        select_backend(announce=False)
 
     if args.command == "scan":
         spec, _profile, spec_path = _spec_from_args(args)
@@ -224,6 +242,29 @@ def main(argv: list[str] | None = None) -> int:
         for path in files:
             payload.append(integration.read_import_settings(path))
         print(json.dumps({"engine": args.engine, "count": len(payload), "assets": payload}, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "backend":
+        if args.backend_name:
+            select_backend(args.backend_name, announce=True)
+        print(json.dumps(backend_status(), ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "tools":
+        from audioqa.agent.registry import get_tool, list_tools
+
+        if args.name:
+            print(json.dumps(get_tool(args.name), ensure_ascii=False, indent=2))
+        else:
+            print(json.dumps(list_tools(), ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "benchmark":
+        from audioqa.benchmarks import run_benchmarks
+
+        report = run_benchmarks(file_count=args.files)
+        args.output.write_text(report, encoding="utf-8")
+        print(f"Wrote {args.output}")
         return 0
 
     return 1

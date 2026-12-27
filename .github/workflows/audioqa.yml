@@ -13,9 +13,21 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: python -m pip install -e ".[dev]"
-      - name: Unit tests
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pip install pybind11 cmake
+      - name: Build native extension
+        run: python scripts/build_native.py
+      - name: C++ tests
+        run: ./native/build/audioqa_native_tests
+      - name: Python tests
         run: python -m pytest -q
+      - name: Format and syntax check
+        run: |
+          python -m py_compile src/audioqa/*.py src/audioqa/dsp/*.py src/audioqa/agent/*.py
+          python scripts/check_secrets.py README.md pyproject.toml
+      - name: Basic security check
+        run: python scripts/check_large_files.py README.md pyproject.toml
       - name: Scan demo library
         run: |
           audioqa demo --output data/demo_library

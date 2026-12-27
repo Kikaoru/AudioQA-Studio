@@ -120,6 +120,13 @@ class AppSettings:
     def set_theme(self, name: str) -> None:
         self._store.setValue("theme", name if name in {"light", "dark"} else "light")
 
+    def backend(self) -> str:
+        value = str(self._store.value("backend", "auto"))
+        return value if value in {"auto", "native", "python"} else "auto"
+
+    def set_backend(self, name: str) -> None:
+        self._store.setValue("backend", name if name in {"auto", "native", "python"} else "auto")
+
 
 def _as_bool(value: object, default: bool) -> bool:
     if isinstance(value, bool):

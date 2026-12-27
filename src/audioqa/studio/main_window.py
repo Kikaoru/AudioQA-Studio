@@ -43,7 +43,9 @@ from audioqa.studio.session import Session
 from audioqa.studio.settings import AppSettings
 from audioqa.studio.theme import apply_theme
 from audioqa.studio.undo import RepairIncludeCommand, SpecReplaceCommand
+from audioqa.dsp.backend import backend_status, select_backend
 from audioqa.studio.v7_panels import CategoryPanel, LoopPanel, MonitorPanel, ProfilePanel
+from audioqa.studio.v8_panels import BeforeAfterPanel, BenchmarkPanel, PerformancePanel
 from audioqa.studio.workers import JobThread, JobWorker
 
 
@@ -55,6 +57,7 @@ class MainWindow(QMainWindow):
         self.session = Session()
         self.session.workers = self.settings.workers()
         self.session.output = self.settings.output_dir()
+        select_backend(self.settings.backend(), announce=False)
         self.undo_stack = QUndoStack(self)
         self._job: JobThread | None = None
         self._current_file: str | None = None
@@ -296,12 +299,36 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.dock_monitor, self.dock_loop)
         self.dock_monitor.raise_()
 
+        self.performance = PerformancePanel()
+        self.dock_performance = QDockWidget()
+        self.dock_performance.setObjectName("dockPerformance")
+        self.dock_performance.setWidget(self.performance)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock_performance)
+        self.tabifyDockWidget(self.dock_log, self.dock_performance)
+
+        self.before_after = BeforeAfterPanel()
+        self.dock_before_after = QDockWidget()
+        self.dock_before_after.setObjectName("dockBeforeAfter")
+        self.dock_before_after.setWidget(self.before_after)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.dock_before_after)
+        self.tabifyDockWidget(self.dock_inspector, self.dock_before_after)
+
+        self.benchmarks = BenchmarkPanel()
+        self.dock_benchmarks = QDockWidget()
+        self.dock_benchmarks.setObjectName("dockBenchmarks")
+        self.dock_benchmarks.setWidget(self.benchmarks)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock_benchmarks)
+        self.tabifyDockWidget(self.dock_performance, self.dock_benchmarks)
+
         self.menu_view.addAction(self.dock_library.toggleViewAction())
         self.menu_view.addAction(self.dock_categories.toggleViewAction())
         self.menu_view.addAction(self.dock_inspector.toggleViewAction())
         self.menu_view.addAction(self.dock_profile.toggleViewAction())
         self.menu_view.addAction(self.dock_monitor.toggleViewAction())
         self.menu_view.addAction(self.dock_loop.toggleViewAction())
+        self.menu_view.addAction(self.dock_performance.toggleViewAction())
+        self.menu_view.addAction(self.dock_before_after.toggleViewAction())
+        self.menu_view.addAction(self.dock_benchmarks.toggleViewAction())
         self.menu_view.addAction(self.dock_log.toggleViewAction())
         self.menu_view.addAction(self.dock_tasks.toggleViewAction())
         self.menu_view.addAction(self.toolbar.toggleViewAction())
@@ -312,10 +339,12 @@ class MainWindow(QMainWindow):
         self.status_findings = QLabel()
         self.status_output = QLabel()
         self.status_lang = QLabel()
+        self.status_backend = QLabel()
         self.statusBar().addWidget(self.status_library, 1)
         self.statusBar().addPermanentWidget(self.status_files)
         self.statusBar().addPermanentWidget(self.status_findings)
         self.statusBar().addPermanentWidget(self.status_output)
+        self.statusBar().addPermanentWidget(self.status_backend)
         self.statusBar().addPermanentWidget(self.status_lang)
 
     def _connect(self) -> None:
@@ -433,6 +462,11 @@ class MainWindow(QMainWindow):
         self.dock_profile.setWindowTitle(t("dock_profile"))
         self.dock_monitor.setWindowTitle(t("dock_monitor"))
         self.dock_loop.setWindowTitle(t("dock_loop"))
+        self.dock_performance.setWindowTitle(t("dock_performance"))
+        self.dock_before_after.setWindowTitle(t("dock_before_after"))
+        self.dock_benchmarks.setWindowTitle(t("dock_benchmarks"))
+        self.performance.retranslate()
+        self.benchmarks.retranslate()
         self.category_panel.retranslate()
         self.profile_panel.retranslate()
         self.loop_panel.retranslate()
@@ -680,6 +714,8 @@ class MainWindow(QMainWindow):
         if dialog.exec() != PreferencesDialog.DialogCode.Accepted:
             return
         dialog.apply_to_settings()
+        select_backend(self.settings.backend(), announce=False)
+        self.performance.refresh()
         self.session.workers = self.settings.workers()
         try:
             self.session.set_output(self.settings.output_dir())
@@ -825,6 +861,13 @@ class MainWindow(QMainWindow):
             outcome = payload["outcome"]
             written = sum(1 for item in outcome.repairs if item.written)
             self._log("info", t("repair_done", written=written))
+            self.performance.note(t("repair_done", written=written))
+            for item in outcome.repairs:
+                before = getattr(item, "before", None) or getattr(item, "metrics_before", None)
+                after = getattr(item, "after", None) or getattr(item, "metrics_after", None)
+                if isinstance(before, dict) and isinstance(after, dict):
+                    self.before_after.show_metrics(before, after)
+                    break
             if self.settings.open_compare_after_repair():
                 self.tabs.setCurrentWidget(self.compare)
         self.task_panel.finish()
@@ -925,6 +968,8 @@ class MainWindow(QMainWindow):
         self.status_output.setText(t("output_label", path=output))
         lang = t("lang_zh") if TR.language == "zh" else t("lang_en")
         self.status_lang.setText(t("lang_label", lang=lang))
+        status = backend_status()
+        self.status_backend.setText(f"DSP: {status['active']}")
 
     def _rebuild_recent(self) -> None:
         self.menu_recent.clear()
