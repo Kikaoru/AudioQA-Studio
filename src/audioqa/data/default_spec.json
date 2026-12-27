@@ -1,0 +1,68 @@
+{
+  "name": "default-game-audio",
+  "description": "通用游戏音频资产规格：48 kHz / 16-bit，音效单声道，音乐与环境立体声。",
+  "sample_rate": 48000,
+  "allowed_sample_rates": [48000],
+  "bit_depth": 16,
+  "allowed_bit_depths": [16],
+  "allowed_formats": ["wav", "flac", "ogg"],
+  "loudness": {
+    "target_lufs": -16.0,
+    "tolerance_lu": 4.0,
+    "peak_dbfs": -1.0,
+    "library_spread_lu": 8.0
+  },
+  "channels": {
+    "default": 1,
+    "allowed": [1, 2],
+    "by_folder": {
+      "music": 2,
+      "bgm": 2,
+      "ambience": 2,
+      "ambient": 2,
+      "sfx": 1,
+      "fx": 1,
+      "ui": 1,
+      "voice": 1,
+      "vo": 1,
+      "dialog": 1,
+      "dialogue": 1
+    },
+    "treat_dual_mono_as_wrong": true
+  },
+  "silence": {
+    "threshold_rms": 0.0015,
+    "max_leading_s": 0.08,
+    "max_trailing_s": 0.12,
+    "max_internal_s": 0.35,
+    "fully_silent_fraction": 0.95
+  },
+  "clipping": {
+    "sample_threshold": 0.999,
+    "fraction": 0.002,
+    "flat_top_fraction": 0.001
+  },
+  "noise": {
+    "max_noise_floor_dbfs": -48.0,
+    "min_snr_db": 18.0,
+    "hum": true,
+    "hum_band_fraction": 0.12,
+    "max_spectral_floor_db": -80.0
+  },
+  "loops": {
+    "folders": ["music", "bgm", "ambience", "ambient", "loop", "loops"],
+    "filename_tokens": ["loop", "amb", "bgm"],
+    "max_seam_jump": 0.08,
+    "min_seam_corr": 0.35,
+    "crossfade_ms": 30
+  },
+  "size": {
+    "max_file_bytes": 15728640,
+    "max_decoded_bytes": 31457280,
+    "max_duration_s": 180.0
+  },
+  "naming": {
+    "pattern": "^[A-Za-z0-9][A-Za-z0-9_\\-\\.]*$",
+    "required": false
+  }
+}
