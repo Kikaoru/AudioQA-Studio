@@ -40,5 +40,9 @@ def detect(metrics: FileMetrics, samples: np.ndarray | None, spec: dict) -> list
                 file=metrics.relative_path,
                 metrics={"name": name, "pattern": pattern},
                 repairable=False,
+                metric="filename",
+                measured=name,
+                threshold=pattern,
+                suggested_repair=None,
             ))
     return findings

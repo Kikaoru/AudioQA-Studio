@@ -4,7 +4,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from audioqa.detect.measure import measure_file
+import shutil
+
+from audioqa.detect.pipeline import analyze_file
 from audioqa.dsp import sha256_file
 from audioqa.errors import ScanCancelled
 from audioqa.io import assert_not_overwrite, load_audio, write_audio
@@ -57,12 +59,22 @@ def repair_file(
             skipped_reason="计划中的修复均未能执行",
             source_sha256=digest,
         )
-    target = output_root / Path(relative).with_suffix(".wav")
+    suffix = ".wav"
+    for action in applied:
+        if action.operation == "convert_container":
+            fmt = str(action.params.get("format", "wav")).lower()
+            suffix = "." + ("aiff" if fmt == "aif" else fmt)
+    target = output_root / Path(relative).with_suffix(suffix)
+    backup_root = output_root.parent / "backup"
+    backup_path = backup_root / relative
+    backup_path.parent.mkdir(parents=True, exist_ok=True)
+    if not backup_path.exists():
+        shutil.copy2(source, backup_path)
     assert_not_overwrite(source, target)
     if sha256_file(source) != digest:
         raise RuntimeError(f"写出前源文件哈希变化: {relative}")
-    write_audio(target, samples, rate, bit_depth=bit_depth)
-    after_metrics, _ = measure_file(target, output_root, spec)
+    write_audio(target, samples, rate, bit_depth=bit_depth, fmt=suffix.lstrip("."))
+    after_result = analyze_file(target, output_root, spec)
     return RepairResult(
         file=relative,
         source=str(source),
@@ -72,7 +84,7 @@ def repair_file(
         source_sha256=digest,
         output_sha256=sha256_file(target),
         before=result.metrics.to_dict(),
-        after=after_metrics.to_dict(),
+        after=after_result.metrics.to_dict(),
     )
 
 
@@ -104,7 +116,18 @@ def repair_library(
                 source_sha256=result.metrics.sha256,
             ))
         else:
-            repaired.append(repair_file(result, source_root, output_root, spec))
+            try:
+                repaired.append(repair_file(result, source_root, output_root, spec))
+            except Exception as error:
+                repaired.append(RepairResult(
+                    file=relative,
+                    source=str(result.metrics.path),
+                    output=None,
+                    actions=[],
+                    written=False,
+                    skipped_reason=f"修复失败: {error}",
+                    source_sha256=result.metrics.sha256,
+                ))
         if progress:
             progress(index, total, relative)
     return repaired

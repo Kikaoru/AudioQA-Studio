@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from audioqa import __version__
 from audioqa.errors import OutputPathError
+from audioqa.io import discover_audio
 from audioqa.studio.dialogs import PreferencesDialog
 from audioqa.studio.i18n import TR, t
 from audioqa.studio.icons import icon
@@ -40,7 +41,9 @@ from audioqa.studio.panels import (
 )
 from audioqa.studio.session import Session
 from audioqa.studio.settings import AppSettings
+from audioqa.studio.theme import apply_theme
 from audioqa.studio.undo import RepairIncludeCommand, SpecReplaceCommand
+from audioqa.studio.v7_panels import CategoryPanel, LoopPanel, MonitorPanel, ProfilePanel
 from audioqa.studio.workers import JobThread, JobWorker
 
 
@@ -122,11 +125,19 @@ class MainWindow(QMainWindow):
         self.act_about = QAction(self)
         self.act_play = QAction(self)
         self.act_play.setShortcut(QKeySequence("Space"))
+        self.act_import_file = QAction(self)
+        self.act_import_folder = QAction(self)
+        self.act_theme_light = QAction(self)
+        self.act_theme_dark = QAction(self)
+        self.act_incremental = QAction(self)
+        self.act_preview = QAction(self)
 
     def _build_menus(self) -> None:
         self.menu_file = self.menuBar().addMenu("")
         self.menu_recent = self.menu_file.addMenu("")
         self.menu_file.addAction(self.act_open)
+        self.menu_file.addAction(self.act_import_file)
+        self.menu_file.addAction(self.act_import_folder)
         self.menu_file.addMenu(self.menu_recent)
         self.menu_file.addAction(self.act_close)
         self.menu_file.addSeparator()
@@ -151,11 +162,13 @@ class MainWindow(QMainWindow):
         self.menu_view = self.menuBar().addMenu("")
         self.menu_scan = self.menuBar().addMenu("")
         self.menu_scan.addAction(self.act_scan)
+        self.menu_scan.addAction(self.act_incremental)
         self.menu_scan.addAction(self.act_stop)
         self.menu_repair = self.menuBar().addMenu("")
         self.menu_repair.addAction(self.act_repair)
         self.menu_repair.addAction(self.act_repair_sel)
         self.menu_repair.addAction(self.act_plan)
+        self.menu_repair.addAction(self.act_preview)
         self.menu_report = self.menuBar().addMenu("")
         self.menu_report.addAction(self.act_export_json)
         self.menu_report.addAction(self.act_export_html)
@@ -164,6 +177,9 @@ class MainWindow(QMainWindow):
         self.menu_lang = self.menu_tools.addMenu("")
         self.menu_lang.addAction(self.act_lang_en)
         self.menu_lang.addAction(self.act_lang_zh)
+        self.menu_theme = self.menu_tools.addMenu("")
+        self.menu_theme.addAction(self.act_theme_light)
+        self.menu_theme.addAction(self.act_theme_dark)
         self.menu_tools.addAction(self.act_prefs)
         self.menu_window = self.menuBar().addMenu("")
         self.menu_ws = self.menu_window.addMenu("")
@@ -202,6 +218,8 @@ class MainWindow(QMainWindow):
         self.act_show_spec.setIcon(icon("spec"))
         self.toolbar.addAction(self.act_show_spec)
         self.toolbar.addAction(self.act_prefs)
+        self.toolbar.addAction(self.act_play)
+        self.toolbar.addAction(self.act_preview)
 
     def _build_docks(self) -> None:
         self.tabs = QTabWidget()
@@ -250,8 +268,40 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.dock_log, self.dock_tasks)
         self.dock_log.raise_()
 
+        self.category_panel = CategoryPanel()
+        self.dock_categories = QDockWidget()
+        self.dock_categories.setObjectName("dockCategories")
+        self.dock_categories.setWidget(self.category_panel)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.dock_categories)
+        self.tabifyDockWidget(self.dock_library, self.dock_categories)
+
+        self.profile_panel = ProfilePanel()
+        self.dock_profile = QDockWidget()
+        self.dock_profile.setObjectName("dockProfile")
+        self.dock_profile.setWidget(self.profile_panel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.dock_profile)
+        self.tabifyDockWidget(self.dock_inspector, self.dock_profile)
+
+        self.monitor = MonitorPanel(self.compare.player)
+        self.dock_monitor = QDockWidget()
+        self.dock_monitor.setObjectName("dockMonitor")
+        self.dock_monitor.setWidget(self.monitor)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock_monitor)
+
+        self.loop_panel = LoopPanel(self.compare.player)
+        self.dock_loop = QDockWidget()
+        self.dock_loop.setObjectName("dockLoop")
+        self.dock_loop.setWidget(self.loop_panel)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock_loop)
+        self.tabifyDockWidget(self.dock_monitor, self.dock_loop)
+        self.dock_monitor.raise_()
+
         self.menu_view.addAction(self.dock_library.toggleViewAction())
+        self.menu_view.addAction(self.dock_categories.toggleViewAction())
         self.menu_view.addAction(self.dock_inspector.toggleViewAction())
+        self.menu_view.addAction(self.dock_profile.toggleViewAction())
+        self.menu_view.addAction(self.dock_monitor.toggleViewAction())
+        self.menu_view.addAction(self.dock_loop.toggleViewAction())
         self.menu_view.addAction(self.dock_log.toggleViewAction())
         self.menu_view.addAction(self.dock_tasks.toggleViewAction())
         self.menu_view.addAction(self.toolbar.toggleViewAction())
@@ -311,6 +361,15 @@ class MainWindow(QMainWindow):
         self.spec_panel.reset_btn.clicked.connect(self.reset_spec)
         self.plan.include_changed.connect(self._plan_include_changed)
         self.task_panel.cancel_requested.connect(self.stop_task)
+        self.act_import_file.triggered.connect(self.import_file)
+        self.act_import_folder.triggered.connect(self.choose_library)
+        self.act_theme_light.triggered.connect(lambda: self.set_theme("light"))
+        self.act_theme_dark.triggered.connect(lambda: self.set_theme("dark"))
+        self.act_incremental.triggered.connect(self.start_incremental_scan)
+        self.act_preview.triggered.connect(self.preview_repair)
+        self.category_panel.type_selected.connect(self._filter_category)
+        self.category_panel.classify_requested.connect(self._classify_selected)
+        self.profile_panel.profile_applied.connect(self._apply_profile)
 
     def retranslate(self) -> None:
         self.setWindowTitle(t("app_name"))
@@ -327,6 +386,13 @@ class MainWindow(QMainWindow):
         self.menu_ws.setTitle(t("workspace"))
         self.menu_help.setTitle(t("menu_help"))
         self.act_open.setText(t("open_library"))
+        self.act_import_file.setText(t("import_file"))
+        self.act_import_folder.setText(t("import_folder"))
+        self.act_theme_light.setText(t("theme_light"))
+        self.act_theme_dark.setText(t("theme_dark"))
+        self.act_incremental.setText(t("incremental_scan"))
+        self.act_preview.setText(t("preview_repair"))
+        self.menu_theme.setTitle(t("theme"))
         self.act_close.setText(t("close_library"))
         self.act_load_spec.setText(t("load_spec"))
         self.act_save_spec.setText(t("save_spec"))
@@ -363,6 +429,14 @@ class MainWindow(QMainWindow):
         self.dock_inspector.setWindowTitle(t("dock_inspector"))
         self.dock_log.setWindowTitle(t("dock_log"))
         self.dock_tasks.setWindowTitle(t("dock_tasks"))
+        self.dock_categories.setWindowTitle(t("dock_categories"))
+        self.dock_profile.setWindowTitle(t("dock_profile"))
+        self.dock_monitor.setWindowTitle(t("dock_monitor"))
+        self.dock_loop.setWindowTitle(t("dock_loop"))
+        self.category_panel.retranslate()
+        self.profile_panel.retranslate()
+        self.loop_panel.retranslate()
+        self.monitor.transport.retranslate()
         self.dock_library.toggleViewAction().setText(t("toggle_library"))
         self.dock_inspector.toggleViewAction().setText(t("toggle_inspector"))
         self.dock_log.toggleViewAction().setText(t("toggle_log"))
@@ -393,6 +467,54 @@ class MainWindow(QMainWindow):
         chosen = QFileDialog.getExistingDirectory(self, t("open_library_title"))
         if chosen:
             self.open_library(Path(chosen))
+
+    def import_file(self) -> None:
+        chosen, _ = QFileDialog.getOpenFileName(
+            self,
+            t("import_file"),
+            "",
+            "Audio (*.wav *.flac *.ogg *.mp3 *.aiff *.aif *.opus *.w64)",
+        )
+        if chosen:
+            self.open_library(Path(chosen))
+
+    def set_theme(self, name: str) -> None:
+        self.settings.set_theme(name)
+        apply_theme(QApplication.instance(), name)
+
+    def start_incremental_scan(self) -> None:
+        self.session.incremental = True
+        if self.session.asset_library is not None and self.session.library is not None:
+            self.session.asset_library.import_path(self.session.library)
+            self.session.discovered = discover_audio(self.session.library, include_unsupported=True)
+        self.start_scan()
+
+    def preview_repair(self) -> None:
+        rows = self.session.preview_repair()
+        if not rows:
+            self._log("info", t("preview_repair"))
+            self.tabs.setCurrentWidget(self.plan)
+            return
+        lines = []
+        for row in rows:
+            lines.append(f"{row['file']}: {', '.join(row['operations'])}")
+        QMessageBox.information(self, t("preview_repair"), "\n".join(lines[:40]))
+        self.tabs.setCurrentWidget(self.plan)
+
+    def _filter_category(self, asset_type: str) -> None:
+        self.assets.model.category_filter = asset_type
+        self.assets.model.set_rows(self.assets.model.rows)
+
+    def _classify_selected(self, asset_type: str) -> None:
+        if self.session.asset_library is None:
+            return
+        for relative in self.assets.selected_files() or ([self._current_file] if self._current_file else []):
+            if relative in self.session.asset_library.records:
+                self.session.asset_library.set_asset_type(relative, asset_type)
+        self._refresh_views()
+
+    def _apply_profile(self, spec: dict) -> None:
+        self.undo_stack.push(SpecReplaceCommand(self.session, spec, t("apply_profile"), self._spec_changed))
 
     def open_library(self, path: Path) -> None:
         try:
@@ -610,6 +732,11 @@ class MainWindow(QMainWindow):
         self.assets.select_file(relative)
         self.inspector.show_file(self.session, relative)
         self.compare.select_file(relative)
+        path = None
+        if self.session.library is not None:
+            path = self.session.library / relative if self.session.library.is_dir() else self.session.library
+        self.monitor.show_file(path)
+        self.loop_panel.set_file(path)
 
     def play_file(self, relative: str) -> None:
         if self.session.library is None:
@@ -778,6 +905,15 @@ class MainWindow(QMainWindow):
             self.inspector.show_file(self.session, self._current_file)
         else:
             self.inspector.show_file(self.session, None)
+        counts: dict[str, int] = {}
+        if self.session.asset_library is not None:
+            for record in self.session.asset_library.records.values():
+                counts[record.asset_type] = counts.get(record.asset_type, 0) + 1
+        elif self.session.results:
+            for item in self.session.results:
+                key = item.metrics.asset_type or "SFX"
+                counts[key] = counts.get(key, 0) + 1
+        self.category_panel.reload_counts(counts)
 
     def _refresh_status(self) -> None:
         library = str(self.session.library) if self.session.library else "-"

@@ -40,6 +40,52 @@ def write_json(report: dict[str, Any], path: Path) -> None:
     path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def write_csv(report: dict[str, Any], path: Path) -> None:
+    import csv
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow([
+            "file", "severity", "code", "metric", "measured", "threshold",
+            "location", "suggested_repair", "message",
+        ])
+        rows = []
+        for item in report.get("files", []):
+            relative = item.get("metrics", {}).get("relative_path")
+            checks = item.get("checks") or item.get("findings") or []
+            source = checks if item.get("checks") else item.get("findings") or []
+            for finding in source:
+                rows.append(finding if finding.get("file") else {**finding, "file": relative})
+        for finding in report.get("library_findings", []):
+            rows.append(finding)
+        for finding in rows:
+            writer.writerow([
+                finding.get("file") or "",
+                finding.get("severity") or "",
+                finding.get("code") or "",
+                finding.get("metric") or "",
+                finding.get("measured") if finding.get("measured") is not None else "",
+                finding.get("threshold") if finding.get("threshold") is not None else "",
+                finding.get("location") or "",
+                finding.get("suggested_repair") or finding.get("repair") or "",
+                finding.get("message") or "",
+            ])
+
+
+def count_at_or_above(report: dict[str, Any], fail_on: str) -> int:
+    order = {"pass": 0, "info": 1, "warning": 2, "error": 3}
+    threshold = order.get(fail_on.lower(), 3)
+    count = 0
+    findings = list(report.get("library_findings") or [])
+    for item in report.get("files") or []:
+        findings.extend(item.get("findings") or [])
+    for finding in findings:
+        if order.get(str(finding.get("severity", "")).lower(), 0) >= threshold:
+            count += 1
+    return count
+
+
 def write_html(report: dict[str, Any], path: Path, compare_dir: Path | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     rows = []

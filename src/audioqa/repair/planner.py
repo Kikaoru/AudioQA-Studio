@@ -10,14 +10,36 @@ ORDER = [
     "resample",
     "convert_bit_depth",
     "convert_container",
+    "remove_dc",
     "trim_silence",
+    "fade",
     "notch_hum",
     "reduce_noise",
     "declip",
+    "normalize_peak",
     "normalize_loudness",
     "fix_loop_seam",
     "reduce_footprint",
 ]
+
+
+def preview_plan(results: list[FileResult], spec: dict, selected: set[str] | None = None) -> list[dict]:
+    rows = []
+    for result in results:
+        relative = result.metrics.relative_path
+        if selected is not None and relative not in selected:
+            continue
+        actions = plan_file(result, spec)
+        if not actions:
+            continue
+        rows.append({
+            "file": relative,
+            "operations": [action.operation for action in actions],
+            "params": [action.params for action in actions],
+            "reasons": [action.reason for action in actions],
+            "source": result.metrics.path,
+        })
+    return rows
 
 
 def plan_file(result: FileResult, spec: dict) -> list[RepairAction]:
@@ -64,6 +86,13 @@ def _action_for(result: FileResult, finding: Finding, spec: dict) -> RepairActio
         return RepairAction(path, "reduce_noise", {"strength": 0.55}, finding.message)
     if op == "declip":
         return RepairAction(path, "declip", {}, finding.message)
+    if op == "remove_dc":
+        return RepairAction(path, "remove_dc", {}, finding.message)
+    if op == "normalize_peak":
+        peak_dbfs = float(spec.get("loudness", {}).get("peak_dbfs", -1.0))
+        return RepairAction(path, "normalize_peak", {"target_peak": 10 ** (peak_dbfs / 20.0)}, finding.message)
+    if op == "fade":
+        return RepairAction(path, "fade", {"fade_in_ms": 8.0, "fade_out_ms": 12.0}, finding.message)
     if op == "normalize_loudness":
         loud = spec.get("loudness", {})
         return RepairAction(

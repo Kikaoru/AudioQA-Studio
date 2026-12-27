@@ -5,12 +5,14 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
+from audioqa.assets.library import AssetLibrary
 from audioqa.demo import write_demo_library
 from audioqa.io import discover_audio, ensure_separate_output
 from audioqa.jobs import JobOutcome, run_job, run_repair_from_results
 from audioqa.models import FileResult, Finding, RepairResult
-from audioqa.repair.planner import plan_file
+from audioqa.repair.planner import plan_file, preview_plan
 from audioqa.spec import default_spec_dict, load_spec
+from audioqa.storage.db import ProjectStore
 
 
 class Session:
@@ -27,13 +29,23 @@ class Session:
         self.report: dict | None = None
         self.repair_include: set[str] = set()
         self.workers = 4
+        self.asset_library: AssetLibrary | None = None
+        self.store: ProjectStore | None = None
+        self.incremental = True
 
     def open_library(self, path: Path) -> int:
         path = Path(path).resolve()
         if not path.exists():
             raise FileNotFoundError(str(path))
         self.library = path
-        self.discovered = discover_audio(path)
+        self.discovered = discover_audio(path, include_unsupported=True)
+        if self.store is not None:
+            self.store.close()
+        store_path = (path.parent if path.is_file() else path.parent) / f".audioqa_{path.name}.sqlite"
+        self.store = ProjectStore(store_path)
+        self.asset_library = AssetLibrary(path if path.is_dir() else path.parent, self.store)
+        self.asset_library.import_path(path)
+        self.asset_library.save_project({"spec": self.spec})
         self.results = []
         self.library_findings = []
         self.repairs = []
@@ -43,6 +55,10 @@ class Session:
 
     def close_library(self) -> None:
         self.library = None
+        self.asset_library = None
+        if self.store is not None:
+            self.store.close()
+            self.store = None
         self.discovered = []
         self.results = []
         self.library_findings = []
@@ -117,11 +133,17 @@ class Session:
             })
         return rows
 
+    def preview_repair(self) -> list[dict]:
+        return preview_plan(self.results, self.spec, self.repair_include)
+
     def scan(self, progress=None, cancel=None) -> JobOutcome:
         if self.library is None:
             raise RuntimeError("No library")
         if self.output is None:
             raise RuntimeError("No output")
+        cache = None
+        if self.incremental and self.results:
+            cache = {item.metrics.relative_path: item for item in self.results}
         outcome = run_job(
             self.library,
             self.output,
@@ -130,8 +152,20 @@ class Session:
             workers=self.workers,
             progress=progress,
             cancel=cancel,
+            cache=cache,
         )
         self._apply_outcome(outcome, repaired=False)
+        if self.store is not None:
+            self.store.save_scan(outcome.report, self.spec.get("name"))
+            self.store.set_meta("spec", self.spec)
+        if self.asset_library is not None:
+            for item in self.results:
+                status = "error" if any(f.severity == "error" for f in item.findings) else (
+                    "issue" if item.findings else "clean"
+                )
+                self.asset_library.update_from_metrics(
+                    item.metrics.relative_path, item.metrics.to_dict(), status
+                )
         return outcome
 
     def repair(self, progress=None, cancel=None, selected: set[str] | None = None) -> JobOutcome:

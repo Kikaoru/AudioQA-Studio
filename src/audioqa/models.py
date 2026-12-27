@@ -8,6 +8,14 @@ from typing import Any
 SEVERITY_ERROR = "error"
 SEVERITY_WARNING = "warning"
 SEVERITY_INFO = "info"
+SEVERITY_PASS = "pass"
+
+SEVERITY_RANK = {
+    SEVERITY_PASS: 0,
+    SEVERITY_INFO: 1,
+    SEVERITY_WARNING: 2,
+    SEVERITY_ERROR: 3,
+}
 
 
 @dataclass
@@ -19,9 +27,17 @@ class Finding:
     metrics: dict[str, Any] = field(default_factory=dict)
     repairable: bool = False
     repair: str | None = None
+    metric: str | None = None
+    measured: Any = None
+    threshold: Any = None
+    location: str | None = None
+    suggested_repair: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        if data.get("suggested_repair") is None:
+            data["suggested_repair"] = self.repair
+        return data
 
 
 @dataclass
@@ -62,6 +78,14 @@ class FileMetrics:
     sha256: str | None = None
     pcm_sha256: str | None = None
     category: str | None = None
+    asset_type: str | None = None
+    dc_offset: float | None = None
+    dc_offset_dbfs: float | None = None
+    true_peak: float | None = None
+    true_peak_dbtp: float | None = None
+    phase_correlation: float | None = None
+    mtime_ns: int | None = None
+    unsupported: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -71,11 +95,13 @@ class FileMetrics:
 class FileResult:
     metrics: FileMetrics
     findings: list[Finding] = field(default_factory=list)
+    checks: list[Finding] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "metrics": self.metrics.to_dict(),
             "findings": [item.to_dict() for item in self.findings],
+            "checks": [item.to_dict() for item in self.checks],
         }
 
 

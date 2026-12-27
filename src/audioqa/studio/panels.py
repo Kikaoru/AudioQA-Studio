@@ -72,6 +72,7 @@ class AssetTableModel(QAbstractTableModel):
         self.rows: list[dict] = []
         self.filter_mode = "all"
         self.query = ""
+        self.category_filter = ""
 
     def set_rows(self, rows: list[dict]) -> None:
         self.beginResetModel()
@@ -82,7 +83,9 @@ class AssetTableModel(QAbstractTableModel):
         items = []
         query = self.query.lower().strip()
         for row in self.rows:
-            if query and query not in row["file"].lower():
+            if query and query not in row["file"].lower() and query not in str(row.get("category", "")).lower() and query not in str(row.get("asset_type", "")).lower():
+                continue
+            if self.category_filter and row.get("asset_type") != self.category_filter:
                 continue
             mode = self.filter_mode
             if mode == "issues" and row["finding_count"] == 0:
@@ -129,6 +132,29 @@ class AssetTableModel(QAbstractTableModel):
             str(row["finding_count"]), row["status"],
         ]
         return values[index.column()]
+
+    def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
+        keys = (
+            "file", "category", "format", "rate", "depth", "channels",
+            "duration", "lufs", "peak", "finding_count", "status",
+        )
+        key = keys[column] if 0 <= column < len(keys) else "file"
+        reverse = order == Qt.SortOrder.DescendingOrder
+
+        def sort_value(row: dict):
+            value = row.get(key)
+            if value in ("", None):
+                return (1, "")
+            if isinstance(value, str):
+                try:
+                    return (0, float(value))
+                except ValueError:
+                    return (0, value.lower())
+            return (0, value)
+
+        self.beginResetModel()
+        self.rows.sort(key=sort_value, reverse=reverse)
+        self.endResetModel()
 
     def retranslate(self) -> None:
         self.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, len(self.HEADERS) - 1)
@@ -314,7 +340,10 @@ class AssetsPanel(QWidget):
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.table.setSortingEnabled(False)
+        self.table.setSortingEnabled(True)
+        header_view = self.table.horizontalHeader()
+        header_view.setSectionsMovable(True)
+        header_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.verticalHeader().setDefaultSectionSize(20)
         self.table.verticalHeader().setVisible(False)
         header = self.table.horizontalHeader()
@@ -368,9 +397,17 @@ class AssetsPanel(QWidget):
             result = results.get(relative)
             metrics = result.metrics if result else None
             findings = result.findings if result else []
+            record = None
+            if session.asset_library is not None:
+                record = session.asset_library.records.get(relative)
             rows.append({
                 "file": relative,
                 "category": (metrics.category if metrics else "") or "",
+                "asset_type": (
+                    (metrics.asset_type if metrics else None)
+                    or (record.asset_type if record else "")
+                    or ""
+                ),
                 "format": (metrics.format if metrics else "") or "",
                 "rate": metrics.sample_rate if metrics and metrics.sample_rate else "",
                 "depth": metrics.bit_depth if metrics and metrics.bit_depth else "",

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "audioqa"
-version = "1.0.0"
-description = "Game audio library quality checks, non-destructive repair, and desktop studio"
+version = "7.0.0"
+description = "Game audio asset quality analysis, profiles, loop tools, non-destructive repair, and desktop studio"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10"]
+packaging = ["pyinstaller>=6,<7"]
 
 [project.scripts]
 audioqa = "audioqa.cli:main"

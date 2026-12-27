@@ -5,10 +5,13 @@ import numpy as np
 
 from audioqa.dsp import (
     convert_channels,
+    fade_in_out,
     fix_loop_seam,
     normalize_loudness,
+    normalize_peak,
     notch_hum,
     reduce_noise,
+    remove_dc,
     resample,
     soften_clipped,
     trim_silence,
@@ -48,6 +51,17 @@ def apply_operation(
             rate,
             float(params.get("target_lufs", -16.0)),
             float(params.get("peak_dbfs", -1.0)),
+        )
+    elif operation == "normalize_peak":
+        audio = normalize_peak(audio, float(params.get("target_peak", 0.89)))
+    elif operation == "remove_dc":
+        audio = remove_dc(audio)
+    elif operation == "fade":
+        audio = fade_in_out(
+            audio,
+            rate,
+            float(params.get("fade_in_ms", 8.0)),
+            float(params.get("fade_out_ms", 12.0)),
         )
     elif operation == "fix_loop_seam":
         audio = fix_loop_seam(audio, rate, float(params.get("crossfade_ms", 30)))

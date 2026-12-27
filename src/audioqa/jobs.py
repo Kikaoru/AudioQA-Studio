@@ -11,7 +11,7 @@ from audioqa.errors import ScanCancelled
 from audioqa.io import ensure_separate_output
 from audioqa.models import FileResult, Finding, RepairResult
 from audioqa.repair.engine import repair_library
-from audioqa.report import build_report, write_html, write_json
+from audioqa.report import build_report, write_csv, write_html, write_json
 from audioqa.spec import load_spec
 
 ProgressFn = Callable[[str, int, int, str], None]
@@ -46,6 +46,8 @@ def run_job(
     cancel: CancelFn | None = None,
     selected: set[str] | None = None,
     write_reports: bool = True,
+    cache: dict | None = None,
+    files=None,
 ) -> JobOutcome:
     library = Path(library)
     output = Path(output)
@@ -63,6 +65,8 @@ def run_job(
         workers=workers,
         progress=scan_progress,
         cancel=cancel,
+        files=files,
+        cache=cache,
     )
     repairs: list[RepairResult] = []
     if repair:
@@ -90,6 +94,7 @@ def run_job(
     report = build_report(library, resolved, results, library_findings, repairs)
     if write_reports:
         write_json(report, output / "report.json")
+        write_csv(report, output / "report.csv")
         write_html(report, output / "report.html")
         if repair:
             write_html(report, output / "compare.html")
@@ -143,6 +148,7 @@ def run_repair_from_results(
         shutil.copy2(source, target)
     report = build_report(library, spec, results, library_findings, repairs)
     write_json(report, output / "report.json")
+    write_csv(report, output / "report.csv")
     write_html(report, output / "report.html")
     write_html(report, output / "compare.html")
     return JobOutcome(

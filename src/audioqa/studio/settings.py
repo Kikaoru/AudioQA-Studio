@@ -113,6 +113,13 @@ class AppSettings:
         value = self._store.value(f"workspace/{name}")
         return value if isinstance(value, QByteArray) else None
 
+    def theme(self) -> str:
+        value = str(self._store.value("theme", "light"))
+        return value if value in {"light", "dark"} else "light"
+
+    def set_theme(self, name: str) -> None:
+        self._store.setValue("theme", name if name in {"light", "dark"} else "light")
+
 
 def _as_bool(value: object, default: bool) -> bool:
     if isinstance(value, bool):

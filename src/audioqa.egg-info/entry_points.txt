@@ -1,0 +1,3 @@
+[console_scripts]
+audioqa = audioqa.cli:main
+audioqa-studio = audioqa.studio.app:main

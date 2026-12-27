@@ -3,11 +3,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from audioqa import __version__
 from audioqa.compare import serve_directory
 from audioqa.demo import write_demo_library
+from audioqa.integrations.base import registry
+from audioqa.jobs import run_job
+from audioqa.loop.analyzer import analyze_loop
+from audioqa.profiles.manager import export_profile, import_profile, list_presets, load_preset, load_profile_or_spec
+from audioqa.report import count_at_or_above, write_csv, write_json
 from audioqa.scan import run_scan
 from audioqa.spec import load_spec
 
@@ -16,68 +22,166 @@ def _progress(done: int, total: int, name: str) -> None:
     print(f"[{done}/{total}] {name}", flush=True)
 
 
+def _resolve_library(path: Path, engine: str | None) -> tuple[Path, list[Path] | None]:
+    path = Path(path)
+    if not engine:
+        return path, None
+    integration = registry.get(engine)
+    files = integration.discover_assets(path)
+    return path, files
+
+
+def _spec_from_args(args) -> tuple[dict | None, dict | None, Path | None]:
+    profile_name = getattr(args, "profile", None)
+    spec_path = getattr(args, "spec", None)
+    if profile_name:
+        profile, spec = load_profile_or_spec(preset=profile_name)
+        return spec, profile, None
+    if spec_path:
+        profile, spec = load_profile_or_spec(spec_path)
+        return spec, profile, spec_path
+    return None, None, None
+
+
+def _exit_for_fail_on(report: dict, fail_on: str | None) -> int:
+    if not fail_on:
+        return 0
+    count = count_at_or_above(report, fail_on)
+    if count:
+        print(f"fail-on {fail_on}: {count} finding(s)", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="audioqa",
-        description="游戏音频资产质量检测与修复",
+        description="Game audio asset quality analysis and non-destructive repair",
     )
     parser.add_argument("--version", action="version", version=f"AudioQA {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    scan = sub.add_parser("scan", help="扫描音频库并生成检测报告")
-    scan.add_argument("library", type=Path, help="音频库目录")
-    scan.add_argument("--spec", type=Path, help="项目音频资产规格 JSON")
-    scan.add_argument("--output", type=Path, default=Path("runs/scan"), help="报告输出目录")
-    scan.add_argument("--workers", type=int, default=4, help="并行扫描线程数")
+    scan = sub.add_parser("scan", help="Scan an audio library and write reports")
+    scan.add_argument("library", type=Path, help="Audio library directory or file")
+    scan.add_argument("--spec", type=Path, help="Project specification or profile JSON")
+    scan.add_argument("--profile", help="Preset profile: general, unity, unreal, fmod, wwise, mobile, pc, custom")
+    scan.add_argument("--output", type=Path, default=Path("runs/scan"), help="Report output directory")
+    scan.add_argument("--workers", type=int, default=4, help="Scan worker threads")
+    scan.add_argument("--fail-on", choices=["info", "warning", "error"], help="Exit 1 if findings reach this severity")
+    scan.add_argument("--report", type=Path, help="Write JSON report to this path")
+    scan.add_argument("--csv", type=Path, help="Write CSV report to this path")
+    scan.add_argument("--engine", choices=["unity", "unreal", "wwise", "fmod"], help="Discover audio through an engine adapter")
 
-    repair = sub.add_parser("repair", help="扫描并修复，原始文件保持不变")
-    repair.add_argument("library", type=Path, help="音频库目录")
-    repair.add_argument("--spec", type=Path, help="项目音频资产规格 JSON")
-    repair.add_argument("--output", type=Path, default=Path("runs/repair"), help="报告与修复输出目录")
+    validate = sub.add_parser("validate", help="Scan and write a validation report")
+    validate.add_argument("library", type=Path)
+    validate.add_argument("--spec", type=Path)
+    validate.add_argument("--profile", help="Preset profile name")
+    validate.add_argument("--output", type=Path, default=Path("runs/validate"))
+    validate.add_argument("--report", type=Path, default=Path("report.json"))
+    validate.add_argument("--csv", type=Path)
+    validate.add_argument("--workers", type=int, default=4)
+    validate.add_argument("--fail-on", choices=["info", "warning", "error"], default="error")
+    validate.add_argument("--engine", choices=["unity", "unreal", "wwise", "fmod"])
+
+    repair = sub.add_parser("repair", help="Scan and write repaired copies; originals stay unchanged")
+    repair.add_argument("library", type=Path, help="Audio library directory")
+    repair.add_argument("--spec", type=Path, help="Project specification JSON")
+    repair.add_argument("--profile", help="Preset profile name")
+    repair.add_argument("--output", type=Path, default=Path("runs/repair"), help="Report and repair output directory")
     repair.add_argument("--workers", type=int, default=4)
+    repair.add_argument("--fail-on", choices=["info", "warning", "error"])
 
-    demo = sub.add_parser("demo", help="生成带典型问题的演示音频库")
+    demo = sub.add_parser("demo", help="Generate a demo library with typical defects")
     demo.add_argument("--output", type=Path, default=Path("data/demo_library"))
 
-    serve = sub.add_parser("serve", help="在本地打开检测报告与试听对比")
-    serve.add_argument("directory", type=Path, help="包含 report.html 的输出目录")
+    serve = sub.add_parser("serve", help="Serve the HTML report locally")
+    serve.add_argument("directory", type=Path, help="Directory containing report.html")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
 
-    spec_cmd = sub.add_parser("spec", help="打印默认或指定规格")
+    spec_cmd = sub.add_parser("spec", help="Print the default or selected specification")
     spec_cmd.add_argument("--spec", type=Path)
+    spec_cmd.add_argument("--profile", help="Print the scan specification for a preset profile")
+
+    profile_cmd = sub.add_parser("profile", help="List, import, or export audio profiles")
+    profile_cmd.add_argument("--list", action="store_true")
+    profile_cmd.add_argument("--show", help="Preset id to print")
+    profile_cmd.add_argument("--import", dest="import_path", type=Path)
+    profile_cmd.add_argument("--export", type=Path)
+    profile_cmd.add_argument("--preset", default="custom")
+
+    loop_cmd = sub.add_parser("loop", help="Analyze loop boundaries for one file")
+    loop_cmd.add_argument("file", type=Path)
+    loop_cmd.add_argument("--start", type=float)
+    loop_cmd.add_argument("--end", type=float)
+
+    engine_cmd = sub.add_parser("engine", help="Discover audio in an engine project")
+    engine_cmd.add_argument("engine", choices=["unity", "unreal", "wwise", "fmod"])
+    engine_cmd.add_argument("project", type=Path)
 
     args = parser.parse_args(argv)
 
     if args.command == "scan":
-        report = run_scan(
-            args.library,
+        spec, _profile, spec_path = _spec_from_args(args)
+        library, files = _resolve_library(args.library, args.engine)
+        outcome = run_job(
+            library,
             args.output,
-            spec_path=args.spec,
+            spec=spec,
+            spec_path=spec_path if spec is None else None,
             repair=False,
             workers=args.workers,
+            files=files,
         )
-        print(f"扫描完成：{report['file_count']} 个文件，{report['finding_count']} 条问题")
-        print(f"报告：{args.output / 'report.html'}")
-        return 0
+        report = outcome.report
+        if args.report:
+            write_json(report, args.report)
+        if args.csv:
+            write_csv(report, args.csv)
+        print(f"Scan complete: {report['file_count']} files, {report['finding_count']} findings")
+        print(f"Report: {args.output / 'report.html'}")
+        return _exit_for_fail_on(report, args.fail_on)
+
+    if args.command == "validate":
+        spec, _profile, spec_path = _spec_from_args(args)
+        library, files = _resolve_library(args.library, args.engine)
+        outcome = run_job(
+            library,
+            args.output,
+            spec=spec,
+            spec_path=spec_path if spec is None else None,
+            repair=False,
+            workers=args.workers,
+            files=files,
+        )
+        report = outcome.report
+        write_json(report, args.report)
+        csv_path = args.csv or args.report.with_suffix(".csv")
+        write_csv(report, csv_path)
+        print(f"Validate complete: {report['file_count']} files, {report['finding_count']} findings")
+        print(f"JSON: {args.report}")
+        print(f"CSV: {csv_path}")
+        return _exit_for_fail_on(report, args.fail_on)
 
     if args.command == "repair":
+        spec, _profile, spec_path = _spec_from_args(args)
         report = run_scan(
             args.library,
             args.output,
-            spec_path=args.spec,
+            spec_path=spec_path if spec is None else None,
+            spec=spec,
             repair=True,
             workers=args.workers,
         )
         written = sum(1 for item in report.get("repairs", []) if item.get("written"))
-        print(f"修复完成：写出 {written} 个文件，原始文件未改动")
-        print(f"报告：{args.output / 'report.html'}")
-        print(f"试听对比：{args.output / 'compare.html'}")
-        return 0
+        print(f"Repair complete: wrote {written} files; originals unchanged")
+        print(f"Report: {args.output / 'report.html'}")
+        print(f"Compare: {args.output / 'compare.html'}")
+        return _exit_for_fail_on(report, args.fail_on)
 
     if args.command == "demo":
         write_demo_library(args.output)
-        print(f"演示库已写入 {args.output}")
+        print(f"Demo library written to {args.output}")
         return 0
 
     if args.command == "serve":
@@ -85,7 +189,41 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "spec":
-        print(json.dumps(load_spec(args.spec), ensure_ascii=False, indent=2))
+        if args.profile:
+            _profile, spec = load_profile_or_spec(preset=args.profile)
+            print(json.dumps(spec, ensure_ascii=False, indent=2))
+        else:
+            print(json.dumps(load_spec(args.spec), ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "profile":
+        if args.list:
+            print(json.dumps(list_presets(), ensure_ascii=False, indent=2))
+            return 0
+        if args.import_path:
+            profile = import_profile(args.import_path)
+            print(json.dumps(profile, ensure_ascii=False, indent=2))
+            return 0
+        profile = load_preset(args.show or args.preset)
+        if args.export:
+            export_profile(profile, args.export)
+            print(f"Wrote {args.export}")
+            return 0
+        print(json.dumps(profile, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "loop":
+        result = analyze_loop(args.file, start_s=args.start, end_s=args.end)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "engine":
+        integration = registry.get(args.engine)
+        files = integration.discover_assets(args.project)
+        payload = []
+        for path in files:
+            payload.append(integration.read_import_settings(path))
+        print(json.dumps({"engine": args.engine, "count": len(payload), "assets": payload}, ensure_ascii=False, indent=2))
         return 0
 
     return 1

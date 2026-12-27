@@ -17,6 +17,10 @@ class EngineIntegration(Protocol):
     def apply_import_settings(self, asset: Path, settings: dict) -> None:
         """把修复后的建议写回引擎导入设置。不得改写原始音频。"""
 
+    def editor_plugin_interface(self) -> dict:
+        """预留给 Unity Editor、Unreal、WAAPI、FMOD Studio API 的适配器描述。"""
+        return {"status": "reserved"}
+
 
 class IntegrationRegistry:
     def __init__(self) -> None:

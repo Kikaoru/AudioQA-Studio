@@ -14,8 +14,8 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication.instance() or QApplication(args)
     app.setApplicationName("AudioQA Studio")
     app.setOrganizationName("AudioQA")
-    apply_theme(app)
     window = MainWindow()
+    apply_theme(app, window.settings.theme())
     window.show()
     if argv is None:
         return app.exec()

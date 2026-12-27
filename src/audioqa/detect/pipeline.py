@@ -10,6 +10,7 @@ import numpy as np
 
 from audioqa.detect import asset_spec, channels, clipping, duplicates, format as format_detect
 from audioqa.detect import loop, loudness, noise, silence, size
+from audioqa.detect.checks import build_checks, extra_issue_findings
 from audioqa.detect.measure import measure_file
 from audioqa.errors import ScanCancelled
 from audioqa.io import discover_audio
@@ -33,18 +34,32 @@ def analyze_file(path: Path, root: Path, spec: dict) -> FileResult:
     metrics, samples = measure_file(path, root, spec)
     findings: list[Finding] = []
     if not metrics.readable:
+        code = "unsupported" if metrics.unsupported else "unreadable"
         findings.append(Finding(
-            code="unreadable",
+            code=code,
             severity=SEVERITY_ERROR,
-            message=f"无法读取音频：{metrics.error}",
+            message=(
+                f"不支持的引擎格式：{metrics.error}"
+                if metrics.unsupported
+                else f"无法读取音频：{metrics.error}"
+            ),
             file=metrics.relative_path,
-            metrics={"error": metrics.error},
+            metrics={"error": metrics.error, "unsupported": metrics.unsupported},
             repairable=False,
+            metric="readable",
+            measured=False,
+            threshold=True,
+            suggested_repair=None,
         ))
-        return FileResult(metrics=metrics, findings=findings)
+        return FileResult(metrics=metrics, findings=findings, checks=build_checks(metrics, spec, findings))
     for detector in FILE_DETECTORS:
         findings.extend(detector(metrics, samples, spec))
-    return FileResult(metrics=metrics, findings=findings)
+    findings.extend(extra_issue_findings(metrics, spec))
+    return FileResult(
+        metrics=metrics,
+        findings=findings,
+        checks=build_checks(metrics, spec, findings),
+    )
 
 
 def _library_findings(results: list[FileResult], spec: dict) -> list[Finding]:
@@ -126,10 +141,12 @@ def analyze_library(
     workers: int = 4,
     progress: Callable[[int, int, str], None] | None = None,
     cancel: Callable[[], bool] | None = None,
+    files: list[Path] | None = None,
+    cache: dict[str, FileResult] | None = None,
 ) -> tuple[list[FileResult], list[Finding]]:
     spec = spec or load_spec()
     root = root.resolve()
-    files = discover_audio(root)
+    files = files if files is not None else discover_audio(root, include_unsupported=True)
     results: list[FileResult] = []
     total = len(files)
     workers = max(1, workers)
@@ -140,7 +157,18 @@ def analyze_library(
     def _run(path: Path) -> FileResult:
         if _cancelled():
             raise ScanCancelled()
-        return analyze_file(path, root if root.is_dir() else path.parent, spec)
+        scan_root = root if root.is_dir() else path.parent
+        if cache:
+            from audioqa.io import relative_to_root
+            relative = relative_to_root(path, scan_root)
+            cached = cache.get(relative)
+            if cached is not None and path.exists():
+                stat = path.stat()
+                same_size = cached.metrics.file_bytes == int(stat.st_size)
+                same_mtime = cached.metrics.mtime_ns == int(stat.st_mtime_ns)
+                if same_size and same_mtime and cached.metrics.readable:
+                    return cached
+        return analyze_file(path, scan_root, spec)
 
     if workers == 1 or total <= 1:
         for index, path in enumerate(files, start=1):

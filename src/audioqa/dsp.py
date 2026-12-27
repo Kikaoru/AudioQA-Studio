@@ -207,6 +207,78 @@ def loop_seam_metrics(samples: np.ndarray, rate: int, window_ms: float = 40.0) -
     return jump, float(continuity)
 
 
+def dc_offset(samples: np.ndarray) -> tuple[float, float]:
+    """返回各声道直流偏移绝对值的最大值，以及对应的 dBFS。"""
+    audio = ensure_2d(samples)
+    if audio.size == 0:
+        return 0.0, -240.0
+    offsets = [abs(float(np.mean(audio[:, ch]))) for ch in range(audio.shape[1])]
+    value = max(offsets) if offsets else 0.0
+    return value, dbfs(value)
+
+
+def remove_dc(samples: np.ndarray) -> np.ndarray:
+    audio = np.array(ensure_2d(samples), dtype=np.float64, copy=True)
+    if audio.size == 0:
+        return audio
+    audio -= np.mean(audio, axis=0, keepdims=True)
+    return audio
+
+
+def true_peak(samples: np.ndarray, oversample: int = 4) -> float:
+    """4 倍过采样后的真峰值，用于估计采样点之间的峰值。"""
+    audio = ensure_2d(samples)
+    if audio.size == 0:
+        return 0.0
+    if len(audio) < 8:
+        return float(np.max(np.abs(audio)))
+    up = signal.resample_poly(audio, oversample, 1, axis=0)
+    return float(np.max(np.abs(up)))
+
+
+def phase_correlation(samples: np.ndarray) -> float | None:
+    """立体声相位相关。单声道返回 None。1 为同相，-1 为反相。"""
+    audio = ensure_2d(samples)
+    if audio.shape[1] < 2 or len(audio) < 8:
+        return None
+    left = audio[:, 0]
+    right = audio[:, 1]
+    if float(np.std(left)) < 1e-12 or float(np.std(right)) < 1e-12:
+        return 0.0
+    value = float(np.corrcoef(left, right)[0, 1])
+    if not math.isfinite(value):
+        return 0.0
+    return value
+
+
+def fade_in_out(samples: np.ndarray, rate: int, fade_in_ms: float = 8.0, fade_out_ms: float = 12.0) -> np.ndarray:
+    audio = np.array(ensure_2d(samples), dtype=np.float64, copy=True)
+    n = len(audio)
+    if n < 4:
+        return audio
+    fade_in = min(n // 3, max(1, int(rate * fade_in_ms / 1000.0)))
+    fade_out = min(n // 3, max(1, int(rate * fade_out_ms / 1000.0)))
+    if fade_in > 1:
+        audio[:fade_in] *= np.linspace(0.0, 1.0, fade_in)[:, None]
+    if fade_out > 1:
+        audio[-fade_out:] *= np.linspace(1.0, 0.0, fade_out)[:, None]
+    return audio
+
+
+def spectrum_magnitude(samples: np.ndarray, rate: int, n_fft: int = 2048) -> tuple[np.ndarray, np.ndarray]:
+    audio = ensure_2d(samples)
+    mono = np.mean(audio, axis=1) if audio.size else np.zeros(0)
+    if mono.size == 0:
+        return np.zeros(0), np.zeros(0)
+    n_fft = min(n_fft, max(64, int(2 ** math.floor(math.log2(max(64, mono.size))))))
+    window = np.hanning(min(n_fft, mono.size))
+    frame = mono[: len(window)] * window
+    spec = np.fft.rfft(frame, n=n_fft)
+    freq = np.fft.rfftfreq(n_fft, 1.0 / rate)
+    mag = np.abs(spec)
+    return freq, mag
+
+
 def channel_rms(samples: np.ndarray) -> list[float]:
     audio = ensure_2d(samples)
     return [float(np.sqrt(np.mean(audio[:, ch] ** 2))) for ch in range(audio.shape[1])]

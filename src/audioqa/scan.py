@@ -17,6 +17,8 @@ def run_scan(
     workers: int = 4,
     progress: Callable[[int, int, str], None] | None = None,
     cancel: Callable[[], bool] | None = None,
+    files=None,
+    cache=None,
 ) -> dict:
     def cli_progress(done: int, total: int, name: str) -> None:
         if progress:
@@ -39,5 +41,7 @@ def run_scan(
         workers=workers,
         progress=job_progress,
         cancel=cancel,
+        files=files,
+        cache=cache,
     )
     return outcome.report
