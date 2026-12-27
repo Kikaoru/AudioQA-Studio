@@ -1,4 +1,8 @@
+import os
 from pathlib import Path
+
+# Headless CI and local GUI tests must set this before PySide6 loads Qt platform plugins.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest

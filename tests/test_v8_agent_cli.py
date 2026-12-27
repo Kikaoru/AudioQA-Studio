@@ -1,11 +1,25 @@
+import os
 from pathlib import Path
 
 import numpy as np
+import pytest
 import soundfile as sf
 
 from audioqa.agent.registry import call_tool, list_tools
 from audioqa.cli import main
+
+pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication
+
 from audioqa.studio.v8_panels import BenchmarkPanel, PerformancePanel
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    app = QApplication.instance() or QApplication(["audioqa-v8"])
+    return app
 
 
 def _write_tone(path: Path, hz: float = 440.0) -> None:
@@ -65,15 +79,10 @@ def test_cli_tools(capsys):
     assert "inspect_audio" in out
 
 
-def test_studio_panels_offscreen(qapp=None):
-    import os
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtWidgets import QApplication
-
-    app = QApplication.instance() or QApplication(["audioqa-v8"])
+def test_studio_panels_offscreen(qapp):
     panel = PerformancePanel()
     panel.refresh()
     bench = BenchmarkPanel()
     bench.reload()
     assert panel.status.text()
-    assert app is not None
+    assert qapp is not None
