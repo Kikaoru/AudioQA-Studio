@@ -1,11 +1,19 @@
 """Agent/MCP tool definitions. The language model never edits raw audio."""
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from typing import Any, Callable
 
+from audioqa.agent.safety import reject_blocked, resolve_existing, resolve_output
+from audioqa.repair.planner import preview_plan
 from audioqa.detect.measure import measure_file
 from audioqa.detect.pipeline import analyze_file
+from audioqa.dsp import trim_silence
+from audioqa.jobs import run_job
+from audioqa.loop.analyzer import analyze_loop
+from audioqa.profiles.manager import load_profile_or_spec
+from audioqa.repair.engine import repair_file
 from audioqa.dsp import (
     hum_candidates,
     integrated_loudness_lufs,
@@ -236,11 +244,102 @@ TOOLS: dict[str, dict[str, Any]] = {
         "risk": "low",
         "validation": "path must be writable",
     },
+    "scan_library": {
+        "name": "scan_library",
+        "description": "Scan a library and write reports. Does not repair.",
+        "input_schema": _schema({"path": {"type": "string"}, "output": {"type": "string"}, "profile": {"type": "string"}}, ["path", "output"]),
+        "output_schema": _schema({"file_count": {"type": "integer"}, "finding_count": {"type": "integer"}}),
+        "constraints": ["read-only for source audio"],
+        "risk": "low",
+        "validation": "library must exist",
+        "permission": "read",
+    },
+    "measure_loudness": {
+        "name": "measure_loudness",
+        "description": "Measure integrated loudness of one file.",
+        "input_schema": _schema({"path": {"type": "string"}}, ["path"]),
+        "output_schema": _schema({"lufs": {"type": "number"}}),
+        "constraints": ["read-only"],
+        "risk": "low",
+        "validation": "file must decode",
+        "permission": "read",
+    },
+    "analyze_loop": {
+        "name": "analyze_loop",
+        "description": "Measure loop-seam metrics for one file.",
+        "input_schema": _schema({"path": {"type": "string"}}, ["path"]),
+        "output_schema": _schema({"metrics": {"type": "object"}}),
+        "constraints": ["read-only"],
+        "risk": "low",
+        "validation": "file must decode",
+        "permission": "read",
+    },
+    "trim_silence": {
+        "name": "trim_silence",
+        "description": "Write a copy with leading and trailing silence trimmed.",
+        "input_schema": _schema({"path": {"type": "string"}, "output": {"type": "string"}, "confirm": {"type": "boolean"}}, ["path", "output", "confirm"]),
+        "output_schema": _schema({"output": {"type": "string"}}),
+        "constraints": ["confirm must be true", "output must differ from source"],
+        "risk": "high",
+        "validation": "revalidate after write",
+        "permission": "write_copy",
+    },
+    "repair_file": {
+        "name": "repair_file",
+        "description": "Plan and write a repaired copy using the existing repair engine.",
+        "input_schema": _schema({"path": {"type": "string"}, "output": {"type": "string"}, "confirm": {"type": "boolean"}}, ["path", "output", "confirm"]),
+        "output_schema": _schema({"written": {"type": "boolean"}}),
+        "constraints": ["confirm must be true", "does not overwrite the source"],
+        "risk": "high",
+        "validation": "revalidate after write",
+        "permission": "write_copy",
+    },
+    "validate_profile": {
+        "name": "validate_profile",
+        "description": "Scan one file or library against a named profile.",
+        "input_schema": _schema({"path": {"type": "string"}, "profile": {"type": "string"}}, ["path", "profile"]),
+        "output_schema": _schema({"findings": {"type": "array"}}),
+        "constraints": ["read-only"],
+        "risk": "low",
+        "validation": "profile must exist",
+        "permission": "read",
+    },
+    "preview_repair": {
+        "name": "preview_repair",
+        "description": "Preview planned repair operations. Does not write audio.",
+        "input_schema": _schema({"path": {"type": "string"}}, ["path"]),
+        "output_schema": _schema({"preview": {"type": "array"}}),
+        "constraints": ["read-only"],
+        "risk": "low",
+        "validation": "file must decode",
+        "permission": "read",
+    },
+    "repair_batch": {
+        "name": "repair_batch",
+        "description": "Scan a library and write repaired copies to a separate directory.",
+        "input_schema": _schema(
+            {"path": {"type": "string"}, "output": {"type": "string"}, "confirm": {"type": "boolean"}},
+            ["path", "output", "confirm"],
+        ),
+        "output_schema": _schema({"file_count": {"type": "integer"}, "repaired_count": {"type": "integer"}}),
+        "constraints": ["confirm must be true", "does not overwrite source files"],
+        "risk": "high",
+        "validation": "library must exist",
+        "permission": "write_copy",
+    },
 }
+
+
+for _name, _item in TOOLS.items():
+    _item.setdefault("permission", "write_copy" if _item.get("risk") == "high" else "read")
 
 
 def list_tools() -> list[dict[str, Any]]:
     return [dict(item) for item in TOOLS.values()]
+
+
+def export_schemas() -> list[dict[str, Any]]:
+    return list_tools()
 
 
 def get_tool(name: str) -> dict[str, Any]:
@@ -260,20 +359,20 @@ def _distinct_output(source: Path, output: Path) -> None:
 
 
 def _inspect(params: dict[str, Any]) -> dict[str, Any]:
-    path = Path(params["path"])
+    path = resolve_existing(params["path"])
     metrics, _samples = measure_file(path, path.parent, load_spec(None))
     return {"metrics": metrics.to_dict(), "backend": backend_status()}
 
 
 def _detect(params: dict[str, Any]) -> dict[str, Any]:
-    path = Path(params["path"])
+    path = resolve_existing(params["path"])
     spec = load_spec(Path(params["spec"]) if params.get("spec") else None)
     result = analyze_file(path, path.parent, spec)
     return {"findings": [item.to_dict() for item in result.findings], "backend": backend_status()}
 
 
 def _spectrum(params: dict[str, Any]) -> dict[str, Any]:
-    path = Path(params["path"])
+    path = resolve_existing(params["path"])
     samples, rate, _meta = load_audio(path)
     n_fft = int(params.get("n_fft") or 2048)
     if n_fft <= 0:
@@ -284,8 +383,8 @@ def _spectrum(params: dict[str, Any]) -> dict[str, Any]:
 
 def _repair_hum(params: dict[str, Any]) -> dict[str, Any]:
     _require_confirm(params)
-    source = Path(params["path"])
-    output = Path(params["output"])
+    source = resolve_existing(params["path"])
+    output = resolve_output(params["output"], source, confirm_escape=params.get("confirm_escape") is True)
     _distinct_output(source, output)
     hz = float(params["hz"])
     if hz not in (50.0, 60.0):
@@ -299,8 +398,8 @@ def _repair_hum(params: dict[str, Any]) -> dict[str, Any]:
 
 def _normalize(params: dict[str, Any]) -> dict[str, Any]:
     _require_confirm(params)
-    source = Path(params["path"])
-    output = Path(params["output"])
+    source = resolve_existing(params["path"])
+    output = resolve_output(params["output"], source, confirm_escape=params.get("confirm_escape") is True)
     _distinct_output(source, output)
     target = float(params["target_lufs"])
     samples, rate, _meta = load_audio(source)
@@ -317,8 +416,8 @@ def _normalize(params: dict[str, Any]) -> dict[str, Any]:
 
 def _resample(params: dict[str, Any]) -> dict[str, Any]:
     _require_confirm(params)
-    source = Path(params["path"])
-    output = Path(params["output"])
+    source = resolve_existing(params["path"])
+    output = resolve_output(params["output"], source, confirm_escape=params.get("confirm_escape") is True)
     _distinct_output(source, output)
     target = int(params["target_rate"])
     if target < 8000 or target > 192000:
@@ -331,8 +430,8 @@ def _resample(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _validate(params: dict[str, Any]) -> dict[str, Any]:
-    source = Path(params["source"])
-    repaired = Path(params["repaired"])
+    source = resolve_existing(params["source"])
+    repaired = resolve_existing(params["repaired"])
     before, _ = measure_file(source, source.parent, load_spec(None))
     after, _ = measure_file(repaired, repaired.parent, load_spec(None))
     peak_before, rms_before = peak_rms(load_audio(source)[0])
@@ -350,8 +449,8 @@ def _validate(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _report(params: dict[str, Any]) -> dict[str, Any]:
-    path = Path(params["path"])
-    output = Path(params["output"])
+    path = resolve_existing(params["path"])
+    output = resolve_output(params["output"], path, confirm_escape=params.get("confirm_escape") is True)
     result = analyze_file(path, path.parent, load_spec(None))
     payload = result.to_dict() if hasattr(result, "to_dict") else {"file": str(path)}
     write_json(payload, output)
@@ -438,7 +537,7 @@ def _update_processor(params: dict[str, Any]) -> dict[str, Any]:
 
 def _start_recording(params: dict[str, Any]) -> dict[str, Any]:
     _require_confirm(params)
-    path = Path(params["path"])
+    path = resolve_output(params["path"], confirm_escape=params.get("confirm_escape") is True)
     _session().start_recording(path)
     return {"path": str(path)}
 
@@ -464,9 +563,95 @@ def np_isfinite(value: Any) -> bool:
 
 
 def _session_report(params: dict[str, Any]) -> dict[str, Any]:
-    path = Path(params["path"])
+    path = resolve_output(params["path"])
     _session().save_session(path)
     return {"path": str(path)}
+
+
+def _scan_library(params: dict[str, Any]) -> dict[str, Any]:
+    library = resolve_existing(params["path"])
+    output = resolve_output(params["output"])
+    spec = None
+    if params.get("profile"):
+        _profile, spec = load_profile_or_spec(preset=str(params["profile"]))
+    outcome = run_job(library, output, spec=spec, repair=False, workers=1)
+    report = outcome.report
+    return {"file_count": report.get("file_count"), "finding_count": report.get("finding_count"), "output": str(output)}
+
+
+def _measure_loudness(params: dict[str, Any]) -> dict[str, Any]:
+    path = resolve_existing(params["path"])
+    samples, rate, _meta = load_audio(path)
+    return {"lufs": integrated_loudness_lufs(samples, rate), "sample_rate": rate}
+
+
+def _analyze_loop(params: dict[str, Any]) -> dict[str, Any]:
+    path = resolve_existing(params["path"])
+    return analyze_loop(path)
+
+
+def _trim_silence(params: dict[str, Any]) -> dict[str, Any]:
+    _require_confirm(params)
+    source = resolve_existing(params["path"])
+    output = resolve_output(params["output"], source)
+    samples, rate, _meta = load_audio(source)
+    write_audio(output, trim_silence(samples, rate, internal=False), rate)
+    after, _ = measure_file(output, output.parent, load_spec(None))
+    return {"output": str(output), "revalidated": after.to_dict()}
+
+
+def _repair_file(params: dict[str, Any]) -> dict[str, Any]:
+    _require_confirm(params)
+    source = resolve_existing(params["path"])
+    output = resolve_output(params["output"], source)
+    spec = load_spec(None)
+    result = analyze_file(source, source.parent, spec)
+    repaired = repair_file(result, source.parent, output.parent / "repaired", spec)
+    if not repaired.written or not repaired.output:
+        raise ValueError(repaired.skipped_reason or "repair wrote no file")
+    written = Path(repaired.output)
+    if written.resolve() != output.resolve():
+        output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(written, output)
+    payload = repaired.to_dict()
+    payload["output"] = str(output)
+    after, _ = measure_file(output, output.parent, spec)
+    payload["revalidated"] = after.to_dict()
+    payload["source_unchanged"] = source.exists()
+    return payload
+
+
+def _preview_repair(params: dict[str, Any]) -> dict[str, Any]:
+    path = resolve_existing(params["path"])
+    spec = load_spec(None)
+    result = analyze_file(path, path.parent, spec)
+    return {"preview": preview_plan([result], spec)}
+
+
+def _repair_batch(params: dict[str, Any]) -> dict[str, Any]:
+    _require_confirm(params)
+    library = resolve_existing(params["path"])
+    output = resolve_output(params["output"], confirm_escape=params.get("confirm_escape") is True)
+    if library.resolve() == output.resolve():
+        raise ValueError("refusing to overwrite the original library")
+    outcome = run_job(library, output, spec=load_spec(None), repair=True, workers=1)
+    report = outcome.report
+    return {
+        "file_count": report.get("file_count"),
+        "finding_count": report.get("finding_count"),
+        "repaired_count": report.get("repaired_count"),
+        "output": str(output),
+    }
+
+
+def _validate_profile(params: dict[str, Any]) -> dict[str, Any]:
+    path = resolve_existing(params["path"])
+    _profile, spec = load_profile_or_spec(preset=str(params["profile"]))
+    if path.is_file():
+        result = analyze_file(path, path.parent, spec)
+        return {"profile": params["profile"], "findings": [item.to_dict() for item in result.findings]}
+    outcome = run_job(path, path.parent / "runs_profile", spec=spec, repair=False, workers=1)
+    return {"profile": params["profile"], "finding_count": outcome.report.get("finding_count"), "file_count": outcome.report.get("file_count")}
 
 
 _HANDLERS: dict[str, ToolFn] = {
@@ -491,10 +676,19 @@ _HANDLERS: dict[str, ToolFn] = {
     "stop_recording": _stop_recording,
     "validate_processing_result": _validate_live,
     "generate_session_report": _session_report,
+    "scan_library": _scan_library,
+    "measure_loudness": _measure_loudness,
+    "analyze_loop": _analyze_loop,
+    "trim_silence": _trim_silence,
+    "repair_file": _repair_file,
+    "validate_profile": _validate_profile,
+    "preview_repair": _preview_repair,
+    "repair_batch": _repair_batch,
 }
 
 
 def call_tool(name: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    reject_blocked(name)
     if name not in _HANDLERS:
         raise KeyError(f"unknown tool: {name}")
     payload = dict(params or {})
@@ -502,4 +696,13 @@ def call_tool(name: str, params: dict[str, Any] | None = None) -> dict[str, Any]
     for key in schema.get("required", []):
         if key not in payload:
             raise ValueError(f"missing parameter: {key}")
+    if "path" in payload and name not in {"generate_session_report", "start_recording"}:
+        resolve_existing(payload["path"])
+    if "source" in payload:
+        resolve_existing(payload["source"])
+    if "repaired" in payload:
+        resolve_existing(payload["repaired"])
+    if "output" in payload:
+        source = payload.get("path") if name not in {"scan_library", "repair_batch"} else None
+        resolve_output(payload["output"], source, confirm_escape=payload.get("confirm_escape") is True)
     return _HANDLERS[name](payload)

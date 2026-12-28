@@ -46,7 +46,8 @@ from audioqa.studio.undo import RepairIncludeCommand, SpecReplaceCommand
 from audioqa.dsp.backend import backend_status, select_backend
 from audioqa.studio.v7_panels import CategoryPanel, LoopPanel, MonitorPanel, ProfilePanel
 from audioqa.studio.v8_panels import BeforeAfterPanel, BenchmarkPanel, PerformancePanel
-from audioqa.studio.v9_panels import AgentWorkspace, ChainWorkspace, MonitorWorkspace, RecordingWorkspace
+from audioqa.studio.v9_panels import ChainWorkspace, MonitorWorkspace, RecordingWorkspace
+from audioqa.studio.v10_panels import AgentWorkspace
 from audioqa.studio.workers import JobThread, JobWorker
 
 

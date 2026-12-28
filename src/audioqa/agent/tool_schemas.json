@@ -1,0 +1,965 @@
+[
+  {
+    "name": "inspect_audio",
+    "description": "Measure one audio file and return metrics.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "metrics": {
+          "type": "object"
+        },
+        "backend": {
+          "type": "object"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "path must exist",
+      "does not modify audio"
+    ],
+    "risk": "low",
+    "validation": "file must decode",
+    "permission": "read"
+  },
+  {
+    "name": "detect_audio_issues",
+    "description": "Run the existing detector on one file.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "spec": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "findings": {
+          "type": "array"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "read-only"
+    ],
+    "risk": "low",
+    "validation": "file must decode",
+    "permission": "read"
+  },
+  {
+    "name": "analyze_spectrum",
+    "description": "Return frequency and magnitude arrays for one file.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "n_fft": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "freq": {
+          "type": "array"
+        },
+        "magnitude": {
+          "type": "array"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "read-only"
+    ],
+    "risk": "low",
+    "validation": "n_fft must be positive",
+    "permission": "read"
+  },
+  {
+    "name": "repair_hum",
+    "description": "Write a copy with a 50/60 Hz notch. Original stays unchanged.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "hz": {
+          "type": "number"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "output",
+        "hz",
+        "confirm"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "output": {
+          "type": "string"
+        },
+        "revalidated": {
+          "type": "object"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "confirm must be true",
+      "output must differ from source",
+      "hz is 50 or 60"
+    ],
+    "risk": "high",
+    "validation": "revalidate after write",
+    "permission": "write_copy"
+  },
+  {
+    "name": "normalize_loudness",
+    "description": "Write a loudness-normalized copy. Original stays unchanged.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "target_lufs": {
+          "type": "number"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "output",
+        "target_lufs",
+        "confirm"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "output": {
+          "type": "string"
+        },
+        "revalidated": {
+          "type": "object"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "confirm must be true",
+      "output must differ from source"
+    ],
+    "risk": "high",
+    "validation": "revalidate after write",
+    "permission": "write_copy"
+  },
+  {
+    "name": "resample_audio",
+    "description": "Write a resampled copy. Original stays unchanged.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "target_rate": {
+          "type": "integer"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "output",
+        "target_rate",
+        "confirm"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "output": {
+          "type": "string"
+        },
+        "sample_rate": {
+          "type": "integer"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "confirm must be true",
+      "target_rate between 8000 and 192000"
+    ],
+    "risk": "high",
+    "validation": "revalidate after write",
+    "permission": "write_copy"
+  },
+  {
+    "name": "validate_repair",
+    "description": "Re-measure a repaired file and compare with the source.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "repaired": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "repaired"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "source_metrics": {
+          "type": "object"
+        },
+        "repaired_metrics": {
+          "type": "object"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "read-only"
+    ],
+    "risk": "low",
+    "validation": "both files must decode",
+    "permission": "read"
+  },
+  {
+    "name": "generate_report",
+    "description": "Analyze one file and write a JSON report.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "output"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "report": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "does not modify source audio"
+    ],
+    "risk": "low",
+    "validation": "output path must be writable",
+    "permission": "read"
+  },
+  {
+    "name": "list_audio_devices",
+    "description": "Enumerate real audio devices. Null devices are omitted.",
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "inputs": {
+          "type": "array"
+        },
+        "outputs": {
+          "type": "array"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "read-only"
+    ],
+    "risk": "low",
+    "validation": "backend reports its own error",
+    "permission": "read"
+  },
+  {
+    "name": "get_stream_status",
+    "description": "Return the current monitor stream status.",
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "read-only"
+    ],
+    "risk": "low",
+    "validation": "none",
+    "permission": "read"
+  },
+  {
+    "name": "start_audio_monitor",
+    "description": "Start a synthetic or authorized input monitor.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "synthetic": {
+          "type": "boolean"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "confirm"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "confirm must be true",
+      "microphone start requires authorization"
+    ],
+    "risk": "high",
+    "validation": "device open error is returned",
+    "permission": "write_copy"
+  },
+  {
+    "name": "stop_audio_monitor",
+    "description": "Stop the monitor stream.",
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "does not delete recordings"
+    ],
+    "risk": "low",
+    "validation": "none",
+    "permission": "read"
+  },
+  {
+    "name": "get_live_audio_metrics",
+    "description": "Return live meters. Incomplete windows omit final loudness.",
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "meters": {
+          "type": "object"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "read-only"
+    ],
+    "risk": "low",
+    "validation": "none",
+    "permission": "read"
+  },
+  {
+    "name": "inspect_audio_alerts",
+    "description": "Return the alert event log.",
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "alerts": {
+          "type": "array"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "read-only"
+    ],
+    "risk": "low",
+    "validation": "none",
+    "permission": "read"
+  },
+  {
+    "name": "recommend_dsp_parameters",
+    "description": "Recommend chain settings from current meters. Does not apply them.",
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "recommendations": {
+          "type": "array"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "does not change the audio thread"
+    ],
+    "risk": "low",
+    "validation": "none",
+    "permission": "read"
+  },
+  {
+    "name": "configure_processing_chain",
+    "description": "Replace the live processing chain.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "chain": {
+          "type": "array"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "chain",
+        "confirm"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "confirm must be true"
+    ],
+    "risk": "high",
+    "validation": "unknown processor types are rejected",
+    "permission": "write_copy"
+  },
+  {
+    "name": "update_processor_parameters",
+    "description": "Update one processor in the live chain.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer"
+        },
+        "params": {
+          "type": "object"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "index",
+        "params",
+        "confirm"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "chain": {
+          "type": "array"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "confirm must be true"
+    ],
+    "risk": "high",
+    "validation": "index must exist",
+    "permission": "write_copy"
+  },
+  {
+    "name": "start_recording",
+    "description": "Start background recording of the monitor stream.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "confirm"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "confirm must be true",
+      "does not record without authorization"
+    ],
+    "risk": "high",
+    "validation": "path must be writable",
+    "permission": "write_copy"
+  },
+  {
+    "name": "stop_recording",
+    "description": "Stop background recording.",
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "frames": {
+          "type": "integer"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "audio thread keeps running"
+    ],
+    "risk": "low",
+    "validation": "none",
+    "permission": "read"
+  },
+  {
+    "name": "validate_processing_result",
+    "description": "Check that live peak and RMS are finite.",
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "read-only"
+    ],
+    "risk": "low",
+    "validation": "meters must be finite",
+    "permission": "read"
+  },
+  {
+    "name": "generate_session_report",
+    "description": "Write a monitor session JSON report.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "does not modify source audio"
+    ],
+    "risk": "low",
+    "validation": "path must be writable",
+    "permission": "read"
+  },
+  {
+    "name": "scan_library",
+    "description": "Scan a library and write reports. Does not repair.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "profile": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "output"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "file_count": {
+          "type": "integer"
+        },
+        "finding_count": {
+          "type": "integer"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "read-only for source audio"
+    ],
+    "risk": "low",
+    "validation": "library must exist",
+    "permission": "read"
+  },
+  {
+    "name": "measure_loudness",
+    "description": "Measure integrated loudness of one file.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "lufs": {
+          "type": "number"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "read-only"
+    ],
+    "risk": "low",
+    "validation": "file must decode",
+    "permission": "read"
+  },
+  {
+    "name": "analyze_loop",
+    "description": "Measure loop-seam metrics for one file.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "metrics": {
+          "type": "object"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "read-only"
+    ],
+    "risk": "low",
+    "validation": "file must decode",
+    "permission": "read"
+  },
+  {
+    "name": "trim_silence",
+    "description": "Write a copy with leading and trailing silence trimmed.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "output",
+        "confirm"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "output": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "confirm must be true",
+      "output must differ from source"
+    ],
+    "risk": "high",
+    "validation": "revalidate after write",
+    "permission": "write_copy"
+  },
+  {
+    "name": "repair_file",
+    "description": "Plan and write a repaired copy using the existing repair engine.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "output",
+        "confirm"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "written": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "confirm must be true",
+      "does not overwrite the source"
+    ],
+    "risk": "high",
+    "validation": "revalidate after write",
+    "permission": "write_copy"
+  },
+  {
+    "name": "validate_profile",
+    "description": "Scan one file or library against a named profile.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "profile": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "profile"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "findings": {
+          "type": "array"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "read-only"
+    ],
+    "risk": "low",
+    "validation": "profile must exist",
+    "permission": "read"
+  },
+  {
+    "name": "preview_repair",
+    "description": "Preview planned repair operations. Does not write audio.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "preview": {
+          "type": "array"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "read-only"
+    ],
+    "risk": "low",
+    "validation": "file must decode",
+    "permission": "read"
+  },
+  {
+    "name": "repair_batch",
+    "description": "Scan a library and write repaired copies to a separate directory.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "output",
+        "confirm"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "file_count": {
+          "type": "integer"
+        },
+        "repaired_count": {
+          "type": "integer"
+        }
+      },
+      "required": []
+    },
+    "constraints": [
+      "confirm must be true",
+      "does not overwrite source files"
+    ],
+    "risk": "high",
+    "validation": "library must exist",
+    "permission": "write_copy"
+  }
+]

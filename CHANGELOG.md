@@ -1,5 +1,25 @@
 # Changelog
 
+## 10.0.0
+
+AudioQA Studio V10 keeps V6–V9 analysis, repair, native DSP, and real-time monitoring, and adds an optional measurement-first agent.
+
+### Added
+
+- LLM backends for LM Studio, DeepSeek, OpenAI-compatible, and custom endpoints, with local key storage, connection test, streaming, timeout, retry, and token usage when the backend returns it.
+- Agent loop: intent, plan, preview, tool selection, approval, DSP, verification, limited retry, cancel, and resume.
+- Expanded tool registry with path checks, preview, and batch repair. Shell and unrestricted filesystem tools are rejected.
+- Diagnosis that reads real measurements first and keeps model text separate from verified results.
+- Agent workspace with plan, timeline, findings, logs, memory, and model settings.
+- Agent benchmark that runs real tools and omits model scores when no backend is available.
+- Windows packaging scripts, Inno Setup installer script, and a draft-only release workflow.
+
+### Compatibility
+
+- DSP, scan, repair, CLI, and studio still run when no model is available.
+- Original audio is still never overwritten by default.
+- Windows portable zip and setup.exe were not built on this Linux host.
+
 ## 9.0.0
 
 AudioQA Studio V9 keeps the V8 native offline engine, studio, CLI, detection, repair, and Agent tools, and adds real-time monitoring.

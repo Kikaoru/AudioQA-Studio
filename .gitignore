@@ -51,6 +51,12 @@ data/clean_ci/
 # Local device config
 .audioqa/
 
+# Packaging outputs
+dist/
+*.exe
+AudioQA-Studio-*-portable.zip
+SHA256SUMS.txt
+
 # Editors
 .idea/
 .vscode/

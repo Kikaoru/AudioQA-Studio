@@ -55,7 +55,7 @@ jobs:
         run: python -m pytest -q
       - name: Format and syntax check
         run: |
-          python -m py_compile src/audioqa/cli.py src/audioqa/dsp/backend.py src/audioqa/agent/registry.py src/audioqa/realtime/engine.py
+          python -m py_compile src/audioqa/cli.py src/audioqa/dsp/backend.py src/audioqa/agent/registry.py src/audioqa/agent/loop.py src/audioqa/llm/client.py src/audioqa/realtime/engine.py
           python scripts/check_secrets.py README.md pyproject.toml
       - name: Basic security check
         run: python scripts/check_large_files.py README.md pyproject.toml

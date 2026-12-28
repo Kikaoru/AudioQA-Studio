@@ -444,31 +444,4 @@ class RecordingWorkspace(QWidget):
         self.log.appendPlainText(f"wrote {path}")
 
 
-class AgentWorkspace(QWidget):
-    def __init__(self) -> None:
-        super().__init__()
-        from audioqa.agent.registry import call_tool, list_tools
-
-        self.call_tool = call_tool
-        layout = QVBoxLayout(self)
-        self.tools = QPlainTextEdit()
-        self.tools.setReadOnly(True)
-        self.tools.setPlainText("\n".join(item["name"] for item in list_tools()))
-        self.output = QPlainTextEdit()
-        self.output.setReadOnly(True)
-        devices_btn = QPushButton("List devices")
-        metrics_btn = QPushButton("Live metrics")
-        devices_btn.clicked.connect(lambda: self._run("list_audio_devices", {}))
-        metrics_btn.clicked.connect(lambda: self._run("get_live_audio_metrics", {}))
-        layout.addWidget(self.tools, 1)
-        row = QHBoxLayout()
-        row.addWidget(devices_btn)
-        row.addWidget(metrics_btn)
-        layout.addLayout(row)
-        layout.addWidget(self.output, 1)
-
-    def _run(self, name: str, params: dict) -> None:
-        try:
-            self.output.setPlainText(str(self.call_tool(name, params)))
-        except Exception as exc:
-            self.output.setPlainText(str(exc))
+from audioqa.studio.v10_panels import AgentWorkspace  # noqa: E402

@@ -1,6 +1,6 @@
 # Architecture
 
-AudioQA Studio V9 keeps the V8 Python application and native offline DSP engine, and adds a real-time monitor path. Python remains responsible for the GUI, CLI, asset library, detection policy, repair planning, reports, job scheduling, recording files, alerts, and Agent tools. C++ owns the audio callback, lock-free rings, stateful processing chain, and device I/O.
+AudioQA Studio V10 keeps the V9 application, native DSP, and real-time monitor, and adds an optional agent. DSP does not depend on a language model. Python remains responsible for the GUI, CLI, asset library, detection policy, repair planning, reports, job scheduling, recording files, alerts, and Agent tools. C++ owns the audio callback, lock-free rings, stateful processing chain, and device I/O.
 
 ## Layers
 
@@ -13,7 +13,8 @@ AudioQA Studio V9 keeps the V8 Python application and native offline DSP engine,
 | Python reference | `dsp/legacy.py`, `dsp/python_backend.py` | NumPy/SciPy oracle and fallback |
 | Native backend | `dsp/native_backend.py`, `native/` | C++ kernels through pybind11 |
 | Real-time control | `src/audioqa/realtime/` | Device list, monitor session, recording, alerts, game mode |
-| Agent tools | `src/audioqa/agent/` | Structured tools; no raw-audio edits by a model |
+| Agent tools | `src/audioqa/agent/` | Planner, approval loop, memory, diagnosis |
+| LLM backends | `src/audioqa/llm/` | LM Studio, DeepSeek, OpenAI-compatible, custom |
 
 `from audioqa.dsp import peak_rms` still works. The `dsp` package re-exports the active backend.
 

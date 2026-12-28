@@ -144,6 +144,15 @@ def main(argv: list[str] | None = None) -> int:
     rt_bench.add_argument("--output", type=Path, default=Path("BENCHMARKS.md"))
     rt_bench.add_argument("--seconds", type=float, default=1.0)
 
+    llm_cmd = sub.add_parser("llm-test", help="Test the configured LLM backend")
+    agent_cmd = sub.add_parser("agent", help="Run a deterministic agent plan")
+    agent_cmd.add_argument("task")
+    agent_cmd.add_argument("--path", type=Path)
+    agent_cmd.add_argument("--output", type=Path, default=Path("runs/agent"))
+    agent_cmd.add_argument("--approve", action="store_true")
+    agent_bench = sub.add_parser("benchmark-agent", help="Run the agent benchmark with real tool calls")
+    agent_bench.add_argument("--output", type=Path, default=Path("runs/agent_benchmark.json"))
+
     args = parser.parse_args(argv)
 
     from audioqa.dsp.backend import backend_status, select_backend
@@ -316,6 +325,31 @@ def main(argv: list[str] | None = None) -> int:
         existing = args.output.read_text(encoding="utf-8") if args.output.exists() else ""
         args.output.write_text(existing.rstrip() + "\n\n" + report, encoding="utf-8")
         print(f"Wrote {args.output}")
+        return 0
+
+    if args.command == "llm-test":
+        from audioqa.llm.client import test_connection
+        from audioqa.llm.store import public_settings
+
+        payload = {"settings": public_settings(), "connection": test_connection()}
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0 if payload["connection"]["ok"] else 1
+
+    if args.command == "agent":
+        from audioqa.agent.loop import AgentLoop
+
+        loop = AgentLoop()
+        snap = loop.start(args.task, str(args.path) if args.path else None, str(args.output), approve=args.approve)
+        print(json.dumps(snap, ensure_ascii=False, indent=2, default=str))
+        return 0 if snap["status"] in {"completed", "awaiting_approval"} else 1
+
+    if args.command == "benchmark-agent":
+        from audioqa.agent.benchmark import run_agent_benchmark
+
+        report = run_agent_benchmark(args.output.parent / "agent_benchmark_files")
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps({"success_rate": report["success_rate"], "model_ok": report["model"]["ok"], "output": str(args.output)}, indent=2))
         return 0
 
     return 1
