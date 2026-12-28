@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "audioqa"
-version = "8.0.0"
-description = "Game audio asset quality analysis with a native C++ DSP engine, profiles, loop tools, non-destructive repair, and desktop studio"
+version = "9.0.0"
+description = "Game audio asset quality analysis with a native C++ DSP engine, real-time monitoring, profiles, loop tools, non-destructive repair, and desktop studio"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

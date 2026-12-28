@@ -46,6 +46,7 @@ from audioqa.studio.undo import RepairIncludeCommand, SpecReplaceCommand
 from audioqa.dsp.backend import backend_status, select_backend
 from audioqa.studio.v7_panels import CategoryPanel, LoopPanel, MonitorPanel, ProfilePanel
 from audioqa.studio.v8_panels import BeforeAfterPanel, BenchmarkPanel, PerformancePanel
+from audioqa.studio.v9_panels import AgentWorkspace, ChainWorkspace, MonitorWorkspace, RecordingWorkspace
 from audioqa.studio.workers import JobThread, JobWorker
 
 
@@ -320,6 +321,34 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock_benchmarks)
         self.tabifyDockWidget(self.dock_performance, self.dock_benchmarks)
 
+        self.realtime = MonitorWorkspace()
+        self.dock_realtime = QDockWidget()
+        self.dock_realtime.setObjectName("dockRealtime")
+        self.dock_realtime.setWidget(self.realtime)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock_realtime)
+        self.tabifyDockWidget(self.dock_benchmarks, self.dock_realtime)
+
+        self.chain_panel = ChainWorkspace(self.realtime)
+        self.dock_chain = QDockWidget()
+        self.dock_chain.setObjectName("dockChain")
+        self.dock_chain.setWidget(self.chain_panel)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock_chain)
+        self.tabifyDockWidget(self.dock_realtime, self.dock_chain)
+
+        self.recording_panel = RecordingWorkspace(self.realtime)
+        self.dock_recording = QDockWidget()
+        self.dock_recording.setObjectName("dockRecording")
+        self.dock_recording.setWidget(self.recording_panel)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock_recording)
+        self.tabifyDockWidget(self.dock_chain, self.dock_recording)
+
+        self.agent_panel = AgentWorkspace()
+        self.dock_agent = QDockWidget()
+        self.dock_agent.setObjectName("dockAgent")
+        self.dock_agent.setWidget(self.agent_panel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.dock_agent)
+        self.tabifyDockWidget(self.dock_before_after, self.dock_agent)
+
         self.menu_view.addAction(self.dock_library.toggleViewAction())
         self.menu_view.addAction(self.dock_categories.toggleViewAction())
         self.menu_view.addAction(self.dock_inspector.toggleViewAction())
@@ -329,6 +358,10 @@ class MainWindow(QMainWindow):
         self.menu_view.addAction(self.dock_performance.toggleViewAction())
         self.menu_view.addAction(self.dock_before_after.toggleViewAction())
         self.menu_view.addAction(self.dock_benchmarks.toggleViewAction())
+        self.menu_view.addAction(self.dock_realtime.toggleViewAction())
+        self.menu_view.addAction(self.dock_chain.toggleViewAction())
+        self.menu_view.addAction(self.dock_recording.toggleViewAction())
+        self.menu_view.addAction(self.dock_agent.toggleViewAction())
         self.menu_view.addAction(self.dock_log.toggleViewAction())
         self.menu_view.addAction(self.dock_tasks.toggleViewAction())
         self.menu_view.addAction(self.toolbar.toggleViewAction())
@@ -465,8 +498,13 @@ class MainWindow(QMainWindow):
         self.dock_performance.setWindowTitle(t("dock_performance"))
         self.dock_before_after.setWindowTitle(t("dock_before_after"))
         self.dock_benchmarks.setWindowTitle(t("dock_benchmarks"))
+        self.dock_realtime.setWindowTitle(t("dock_realtime"))
+        self.dock_chain.setWindowTitle(t("dock_chain"))
+        self.dock_recording.setWindowTitle(t("dock_recording"))
+        self.dock_agent.setWindowTitle(t("dock_agent"))
         self.performance.retranslate()
         self.benchmarks.retranslate()
+        self.realtime.retranslate()
         self.category_panel.retranslate()
         self.profile_panel.retranslate()
         self.loop_panel.retranslate()
@@ -822,6 +860,7 @@ class MainWindow(QMainWindow):
         self.settings.set_geometry(self.saveGeometry())
         self.settings.set_window_state(self.saveState())
         self.compare.player.stop()
+        self.realtime.stop_monitor()
         super().closeEvent(event)
 
     def _start_job(self, kind: str, demo_path: Path | None = None) -> None:

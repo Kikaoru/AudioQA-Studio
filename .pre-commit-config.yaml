@@ -21,3 +21,8 @@ repos:
         entry: python -m py_compile
         language: system
         types: [python]
+      - id: realtime-syntax
+        name: real-time module syntax check
+        entry: python -m py_compile src/audioqa/realtime/engine.py src/audioqa/realtime/game.py src/audioqa/realtime_benchmarks.py
+        language: system
+        pass_filenames: false

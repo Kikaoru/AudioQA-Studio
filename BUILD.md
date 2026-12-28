@@ -45,6 +45,8 @@ cmake --build native/build --config Release
 
 If `c++` points at a Clang install without libstdc++, set `CXX=g++` or pass `CMAKE_CXX_COMPILER`.
 
+The native library links pthread, dl, and libm on Unix, and winmm plus ole32 on Windows. miniaudio is a vendored header; no extra audio SDK is required to compile.
+
 ## Load the extension
 
 The backend looks for:
@@ -53,17 +55,28 @@ The backend looks for:
 2. `native/build/_native`
 3. the current working directory build folder
 
-If none load, `auto` and a failed `native` request fall back to Python and report the active backend.
+If none load, `auto` and a failed `native` request fall back to Python and report the active backend. Real-time monitoring requires the native extension.
+
+## Run
+
+```bash
+audioqa-studio
+audioqa devices --probe
+audioqa monitor --seconds 1
+```
 
 ## Tests
 
 ```bash
-./native/build/audioqa_native_tests
-python -m pytest -q
+python scripts/run_cpp_tests.py
+QT_QPA_PLATFORM=offscreen python -m pytest -q
 ```
+
+On Windows, run the same Python commands from PowerShell. CI installs Qt runtime libraries on Ubuntu and uses the offscreen platform.
 
 ## Notes
 
 - Do not commit `.venv`, `build`, `CMakeFiles`, `.so`, `.dll`, `.pdb`, or object files.
 - Do not add files larger than 50 MB.
-- CI builds the extension on Ubuntu. One CI run is not a cross-platform performance measurement.
+- CI builds the extension on Ubuntu and Windows. One CI run is not a cross-platform performance measurement.
+- Hardware audio tests need a real device and are not part of the default CI synthetic path.

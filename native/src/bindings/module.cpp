@@ -1,9 +1,13 @@
 #include "audioqa/analysis.hpp"
 #include "audioqa/fft.hpp"
 #include "audioqa/filters.hpp"
+#include "audioqa/lockfree_ring.hpp"
+#include "audioqa/realtime.hpp"
 #include "audioqa/repair.hpp"
 #include "audioqa/resample.hpp"
 #include "audioqa/streaming.hpp"
+
+#include <algorithm>
 
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
@@ -301,6 +305,144 @@ PYBIND11_MODULE(_native, m) {
     py::class_<PeakRms>(m, "PeakRms")
         .def_readonly("peak", &PeakRms::peak)
         .def_readonly("rms", &PeakRms::rms);
+
+    py::class_<DeviceInfo>(m, "DeviceInfo")
+        .def_readonly("id", &DeviceInfo::id)
+        .def_readonly("name", &DeviceInfo::name)
+        .def_readonly("host_api", &DeviceInfo::host_api)
+        .def_readonly("is_input", &DeviceInfo::is_input)
+        .def_readonly("is_output", &DeviceInfo::is_output)
+        .def_readonly("is_default", &DeviceInfo::is_default)
+        .def_readonly("loopback", &DeviceInfo::loopback)
+        .def_readonly("max_channels", &DeviceInfo::max_channels)
+        .def_readonly("sample_rates", &DeviceInfo::sample_rates)
+        .def_readonly("buffer_sizes", &DeviceInfo::buffer_sizes);
+    py::class_<DeviceList>(m, "DeviceList")
+        .def_readonly("backend_available", &DeviceList::backend_available)
+        .def_readonly("loopback_supported", &DeviceList::loopback_supported)
+        .def_readonly("backend", &DeviceList::backend)
+        .def_readonly("host_api", &DeviceList::host_api)
+        .def_readonly("error", &DeviceList::error)
+        .def_readonly("inputs", &DeviceList::inputs)
+        .def_readonly("outputs", &DeviceList::outputs);
+    py::class_<StreamConfig>(m, "StreamConfig")
+        .def(py::init<>())
+        .def_readwrite("input_id", &StreamConfig::input_id)
+        .def_readwrite("output_id", &StreamConfig::output_id)
+        .def_readwrite("sample_rate", &StreamConfig::sample_rate)
+        .def_readwrite("channels", &StreamConfig::channels)
+        .def_readwrite("buffer_frames", &StreamConfig::buffer_frames)
+        .def_readwrite("loopback", &StreamConfig::loopback)
+        .def_readwrite("synthetic", &StreamConfig::synthetic)
+        .def_readwrite("synthetic_hz", &StreamConfig::synthetic_hz);
+    py::class_<LiveMeters>(m, "LiveMeters")
+        .def_readonly("peak", &LiveMeters::peak)
+        .def_readonly("rms", &LiveMeters::rms)
+        .def_readonly("dc", &LiveMeters::dc)
+        .def_readonly("clipped_fraction", &LiveMeters::clipped_fraction)
+        .def_readonly("crest", &LiveMeters::crest)
+        .def_readonly("balance", &LiveMeters::balance)
+        .def_readonly("phase", &LiveMeters::phase)
+        .def_readonly("noise_floor_db", &LiveMeters::noise_floor_db)
+        .def_readonly("hum_ratio_50", &LiveMeters::hum_ratio_50)
+        .def_readonly("hum_ratio_60", &LiveMeters::hum_ratio_60)
+        .def_readonly("momentary_lufs", &LiveMeters::momentary_lufs)
+        .def_readonly("short_term_lufs", &LiveMeters::short_term_lufs)
+        .def_readonly("integrated_lufs", &LiveMeters::integrated_lufs)
+        .def_readonly("true_peak", &LiveMeters::true_peak)
+        .def_readonly("silence_s", &LiveMeters::silence_s)
+        .def_readonly("dropout", &LiveMeters::dropout)
+        .def_readonly("momentary_ready", &LiveMeters::momentary_ready)
+        .def_readonly("short_term_ready", &LiveMeters::short_term_ready)
+        .def_readonly("integrated_ready", &LiveMeters::integrated_ready)
+        .def_readonly("window_s", &LiveMeters::window_s)
+        .def_readonly("state", &LiveMeters::state);
+    py::class_<EngineStats>(m, "EngineStats")
+        .def_readonly("message", &EngineStats::message)
+        .def_readonly("callback_ms", &EngineStats::callback_ms)
+        .def_readonly("callback_p50_ms", &EngineStats::callback_p50_ms)
+        .def_readonly("callback_p95_ms", &EngineStats::callback_p95_ms)
+        .def_readonly("callback_p99_ms", &EngineStats::callback_p99_ms)
+        .def_readonly("callback_max_ms", &EngineStats::callback_max_ms)
+        .def_readonly("buffer_duration_ms", &EngineStats::buffer_duration_ms)
+        .def_readonly("dsp_ms", &EngineStats::dsp_ms)
+        .def_readonly("software_latency_ms", &EngineStats::software_latency_ms)
+        .def_readonly("algorithm_latency_samples", &EngineStats::algorithm_latency_samples)
+        .def_readonly("callbacks", &EngineStats::callbacks)
+        .def_readonly("underruns", &EngineStats::underruns)
+        .def_readonly("overruns", &EngineStats::overruns)
+        .def_readonly("dropped_frames", &EngineStats::dropped_frames)
+        .def_readonly("sample_rate", &EngineStats::sample_rate)
+        .def_readonly("buffer_frames", &EngineStats::buffer_frames)
+        .def_readonly("channels", &EngineStats::channels)
+        .def_property_readonly("state", [](const EngineStats& stats) {
+            switch (stats.state) {
+            case StreamState::Running: return "running";
+            case StreamState::Paused: return "paused";
+            case StreamState::Error: return "error";
+            default: return "stopped";
+            }
+        });
+    py::class_<ProcessorSlot>(m, "ProcessorSlot")
+        .def(py::init<>())
+        .def_readwrite("type", &ProcessorSlot::type)
+        .def_readwrite("enabled", &ProcessorSlot::enabled)
+        .def_readwrite("p0", &ProcessorSlot::p0)
+        .def_readwrite("p1", &ProcessorSlot::p1)
+        .def_readwrite("p2", &ProcessorSlot::p2)
+        .def_readwrite("p3", &ProcessorSlot::p3);
+    py::class_<RealtimeEngine>(m, "RealtimeEngine")
+        .def(py::init<>())
+        .def("start", &RealtimeEngine::start)
+        .def("pause", &RealtimeEngine::pause)
+        .def("resume", &RealtimeEngine::resume)
+        .def("stop", &RealtimeEngine::stop)
+        .def("set_chain", &RealtimeEngine::set_chain)
+        .def("chain", &RealtimeEngine::chain)
+        .def("set_chain_bypass", &RealtimeEngine::set_chain_bypass)
+        .def("set_processor_enabled", &RealtimeEngine::set_processor_enabled)
+        .def("set_parameter", &RealtimeEngine::set_parameter)
+        .def("set_input_gain_db", &RealtimeEngine::set_input_gain_db)
+        .def("set_output_gain_db", &RealtimeEngine::set_output_gain_db)
+        .def("set_monitor", &RealtimeEngine::set_monitor)
+        .def("set_before_after", &RealtimeEngine::set_before_after)
+        .def("stats", &RealtimeEngine::stats)
+        .def("meters", &RealtimeEngine::meters)
+        .def("latest_block", &RealtimeEngine::latest_block)
+        .def("latest_input_block", &RealtimeEngine::latest_input_block)
+        .def("spectrum", &RealtimeEngine::spectrum)
+        .def("drain_record", &RealtimeEngine::drain_record)
+        .def("drain_analysis", &RealtimeEngine::drain_analysis)
+        .def("process_offline_block", [](RealtimeEngine& engine, py::array_t<float, py::array::c_style | py::array::forcecast> input) {
+            auto info = input.request();
+            std::vector<float> in(static_cast<float*>(info.ptr), static_cast<float*>(info.ptr) + info.size);
+            std::vector<float> out(in.size());
+            const int channels = std::max(1, engine.stats().channels);
+            const int frames = static_cast<int>(in.size()) / channels;
+            engine.process_offline_block(in.data(), out.data(), frames);
+            py::array_t<float> result(out.size());
+            std::copy(out.begin(), out.end(), static_cast<float*>(result.request().ptr));
+            return result;
+        });
+    py::class_<ProbeResult>(m, "ProbeResult")
+        .def_readonly("ok", &ProbeResult::ok)
+        .def_readonly("error", &ProbeResult::error)
+        .def_readonly("sample_rate", &ProbeResult::sample_rate)
+        .def_readonly("buffer_frames", &ProbeResult::buffer_frames)
+        .def_readonly("channels", &ProbeResult::channels)
+        .def_readonly("supported_rates", &ProbeResult::supported_rates)
+        .def_readonly("supported_buffers", &ProbeResult::supported_buffers);
+    m.def("list_devices", &list_devices);
+    m.def("probe_device", &probe_device);
+    m.def("probe_device_ex", &probe_device_ex);
+    m.def("processor_latency_samples", &processor_latency_samples);
+    m.def("lockfree_ring_roundtrip", [](std::vector<float> data) {
+        LockFreeRingBuffer ring(data.size() + 2);
+        ring.write(data.data(), data.size());
+        std::vector<float> out(data.size());
+        ring.read(out.data(), out.size());
+        return out;
+    });
 
     py::register_exception<std::invalid_argument>(m, "AudioQANativeError");
 }

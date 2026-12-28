@@ -130,6 +130,20 @@ def main(argv: list[str] | None = None) -> int:
     bench_cmd.add_argument("--output", type=Path, default=Path("BENCHMARKS.md"))
     bench_cmd.add_argument("--files", type=int, default=100, help="Batch file count; larger counts run only if they fit")
 
+    devices_cmd = sub.add_parser("devices", help="List real audio devices")
+    devices_cmd.add_argument("--probe", action="store_true", help="Try opening the default device")
+
+    monitor_cmd = sub.add_parser("monitor", help="Run a synthetic or device monitor for a few seconds")
+    monitor_cmd.add_argument("--seconds", type=float, default=1.0)
+    monitor_cmd.add_argument("--synthetic", action="store_true", default=True)
+    monitor_cmd.add_argument("--hardware", action="store_true", help="Open a real device instead of the synthetic stream")
+    monitor_cmd.add_argument("--rate", type=int, default=48000)
+    monitor_cmd.add_argument("--buffer", type=int, default=256)
+
+    rt_bench = sub.add_parser("benchmark-rt", help="Measure synthetic real-time callback timings")
+    rt_bench.add_argument("--output", type=Path, default=Path("BENCHMARKS.md"))
+    rt_bench.add_argument("--seconds", type=float, default=1.0)
+
     args = parser.parse_args(argv)
 
     from audioqa.dsp.backend import backend_status, select_backend
@@ -264,6 +278,43 @@ def main(argv: list[str] | None = None) -> int:
 
         report = run_benchmarks(file_count=args.files)
         args.output.write_text(report, encoding="utf-8")
+        print(f"Wrote {args.output}")
+        return 0
+
+    if args.command == "devices":
+        from audioqa.realtime.engine import list_audio_devices, probe_audio_device
+
+        payload = list_audio_devices()
+        if args.probe:
+            payload["probe"] = probe_audio_device()
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "monitor":
+        from audioqa.realtime.engine import MonitorSession
+
+        session = MonitorSession()
+        error = session.start(
+            synthetic=not args.hardware,
+            sample_rate=args.rate,
+            channels=1,
+            buffer_frames=args.buffer,
+        )
+        if error:
+            print(error, file=sys.stderr)
+            return 1
+        time_mod = __import__("time")
+        time_mod.sleep(max(0.1, args.seconds))
+        print(json.dumps(session.status(), ensure_ascii=False, indent=2))
+        session.stop()
+        return 0
+
+    if args.command == "benchmark-rt":
+        from audioqa.realtime_benchmarks import run_realtime_benchmarks
+
+        report = run_realtime_benchmarks(seconds=args.seconds)
+        existing = args.output.read_text(encoding="utf-8") if args.output.exists() else ""
+        args.output.write_text(existing.rstrip() + "\n\n" + report, encoding="utf-8")
         print(f"Wrote {args.output}")
         return 0
 

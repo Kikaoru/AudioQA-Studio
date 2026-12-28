@@ -1,5 +1,27 @@
 # Changelog
 
+## 9.0.0
+
+AudioQA Studio V9 keeps the V8 native offline engine, studio, CLI, detection, repair, and Agent tools, and adds real-time monitoring.
+
+### Added
+
+- miniaudio device enumeration, probe, saved stream config, and honest hardware-open errors.
+- Real-time engine with synthetic CI streams, lock-free analysis/record rings, double-buffered processing chain, and a background analysis thread.
+- Live meters with incomplete-window state. Loudness values stay hidden until the window is ready.
+- Stateful live effects: gain, DC blocker, filters, EQ, gate, compressor, limiter, balance, width, mixer, 50/60 Hz hum removal.
+- Alerts with duration and debounce, background WAV recording, session export, and game-monitor mode.
+- Studio docks for Real-Time Monitor, DSP Processing Chain, Recording Sessions, and Agent Assistant.
+- Agent tools for devices, stream status, live metrics, chain control, recording, and session reports.
+- Real-time synthetic benchmarks, CLI `devices` / `monitor` / `benchmark-rt`, and extracted CI helper scripts.
+
+### Compatibility
+
+- V8 offline analysis, repair, GUI docks, and tests remain.
+- Original audio is still never overwritten by default.
+- Live and offline loudness remain uncertified approximations.
+- No Unity, Unreal, FMOD, or Wwise runtime connection is claimed.
+
 ## 8.0.0
 
 AudioQA Studio V8 adds a native C++ DSP engine and keeps the V7 studio, CLI, asset library, detection, repair, and reports.

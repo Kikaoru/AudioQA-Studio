@@ -17,8 +17,16 @@ add_library(audioqa_dsp STATIC
   src/dynamics/repair.cpp
   src/core/pipeline.cpp
   src/streaming/streaming.cpp
+  src/streaming/lockfree_ring.cpp
+  src/realtime/realtime.cpp
 )
-target_include_directories(audioqa_dsp PUBLIC include)
+target_include_directories(audioqa_dsp PUBLIC include third_party/miniaudio)
+if(UNIX)
+  target_link_libraries(audioqa_dsp PUBLIC pthread dl m)
+endif()
+if(WIN32)
+  target_link_libraries(audioqa_dsp PUBLIC winmm ole32)
+endif()
 
 option(AUDIOQA_BUILD_PYTHON "Build pybind11 module" ON)
 if(AUDIOQA_BUILD_PYTHON)

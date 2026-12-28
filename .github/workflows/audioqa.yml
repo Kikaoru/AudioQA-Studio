@@ -50,27 +50,12 @@ jobs:
       - name: Build native extension
         run: python scripts/build_native.py
       - name: C++ tests
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          import subprocess
-          import sys
-          candidates = [
-              Path("native/build/audioqa_native_tests"),
-              Path("native/build/Release/audioqa_native_tests.exe"),
-              Path("native/build/audioqa_native_tests.exe"),
-          ]
-          for path in candidates:
-              if path.exists():
-                  raise SystemExit(subprocess.call([str(path)]))
-          print("native test binary not found", file=sys.stderr)
-          raise SystemExit(1)
-          PY
+        run: python scripts/run_cpp_tests.py
       - name: Python tests
         run: python -m pytest -q
       - name: Format and syntax check
         run: |
-          python -m py_compile src/audioqa/cli.py src/audioqa/dsp/backend.py src/audioqa/agent/registry.py
+          python -m py_compile src/audioqa/cli.py src/audioqa/dsp/backend.py src/audioqa/agent/registry.py src/audioqa/realtime/engine.py
           python scripts/check_secrets.py README.md pyproject.toml
       - name: Basic security check
         run: python scripts/check_large_files.py README.md pyproject.toml
@@ -80,13 +65,7 @@ jobs:
           audioqa scan data/demo_library --profile general --output runs/scan
       - name: Validate a generated file
         run: |
-          python - <<'PY'
-          from pathlib import Path
-          import numpy as np
-          import soundfile as sf
-          root = Path("data/clean_ci")
-          (root / "sfx").mkdir(parents=True, exist_ok=True)
-          t = np.arange(int(48000 * 0.3)) / 48000
-          sf.write(root / "sfx" / "ok.wav", 0.18 * np.sin(2 * np.pi * 440 * t), 48000)
-          PY
+          python scripts/make_ci_tone.py
           audioqa validate data/clean_ci --report report.json --fail-on error
+      - name: Real-time synthetic smoke
+        run: audioqa monitor --seconds 0.4 --rate 48000 --buffer 256

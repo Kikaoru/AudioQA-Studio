@@ -1,6 +1,6 @@
 # AudioQA Studio
 
-AudioQA Studio is a desktop and command-line tool for checking game audio assets and writing repaired copies without modifying the original files. Version 8 keeps the V7 library, detection, repair, CLI, and studio workflow, and adds a native C++ DSP engine with a Python reference backend.
+AudioQA Studio is a desktop and command-line tool for checking game audio assets, writing repaired copies without modifying the original files, and monitoring a live input or synthetic stream. Version 9 keeps the V8 native offline DSP engine, asset library, detection, repair, CLI, studio, and Agent tools, and adds a real-time monitor path.
 
 ## What it checks
 
@@ -17,9 +17,11 @@ For readable audio files, AudioQA measures and reports:
 
 Each check row includes the metric, measured value, allowed threshold, severity, location when applicable, and a suggested repair. Severity is `pass`, `info`, `warning`, or `error`. A `pass` row is written only after a real measurement.
 
+Live monitoring reports peak, RMS, DC, clipping, crest, stereo balance, phase, noise floor, hum ratios, spectrum, silence, dropout, and loudness windows. A loudness number is shown only after its measurement window is complete.
+
 ## DSP backends
 
-Python keeps the GUI, CLI, asset library, detection policy, repair planning, and reports. DSP kernels can run on:
+Python keeps the GUI, CLI, asset library, detection policy, repair planning, reports, and Agent tools. Offline DSP kernels can run on:
 
 - `python`: the V7 NumPy/SciPy reference
 - `native`: the C++17 engine loaded through pybind11
@@ -27,7 +29,9 @@ Python keeps the GUI, CLI, asset library, detection policy, repair planning, and
 
 If the C++ extension cannot load, AudioQA falls back to Python and reports the active backend. Set the backend with `AUDIOQA_BACKEND`, `audioqa --backend native`, `audioqa backend --set python`, or Studio preferences.
 
-Loudness and true peak follow the published ITU-R BS.1770 / EBU R128 structure only in part. They are **not** certified meters. See [DSP_ALGORITHMS.md](DSP_ALGORITHMS.md).
+The real-time path uses the same native library. Device I/O goes through vendored miniaudio. JUCE is not used.
+
+Loudness and true peak follow the published ITU-R BS.1770 / EBU R128 structure only in part. They are **not** certified meters. See [DSP_ALGORITHMS.md](DSP_ALGORITHMS.md) and [REALTIME_ENGINE.md](REALTIME_ENGINE.md).
 
 ## Repair rules
 
@@ -40,6 +44,14 @@ Loudness and true peak follow the published ITU-R BS.1770 / EBU R128 structure o
 
 Do not set the output directory to the source library, or to a folder inside it.
 
+## Real-time monitor
+
+The Real-Time Monitor dock can start a synthetic stream for testing, or a real input when the host enumerates one. Device open failures are shown as returned by the backend. If no real device exists, hardware start fails with that error.
+
+WASAPI loopback is offered only when miniaudio reports loopback support. On this Linux ALSA host, loopback is unavailable.
+
+A system mix cannot separate internal game tracks. Unity, Unreal, FMOD, and Wwise runtime connectors are reserved and are not claimed as connected.
+
 ## Requirements
 
 - Python 3.11 or later
@@ -47,11 +59,8 @@ Do not set the output directory to the source library, or to a folder inside it.
 - `numpy`, `scipy`, `soundfile`, and `PySide6`
 - `pybind11` to build the extension
 - Optional: FFmpeg for formats that libsndfile cannot decode
-- Optional: PyQtGraph is not required; the studio still draws waveform and spectrum with Qt
 
-JUCE is not used. Its GPL/commercial license is a poor fit unless the product is GPL or commercially licensed. Eigen is not required. File decode stays in Python through SoundFile/libsndfile.
-
-On Linux, Qt also needs the usual X11/EGL runtime libraries and fonts with CJK coverage if the Chinese interface is used.
+On Linux, Qt also needs the usual X11/EGL runtime libraries and fonts with CJK coverage if the Chinese interface is used. Hardware capture needs a real ALSA, Pulse, WASAPI, or Core Audio device.
 
 ## Install
 
@@ -87,7 +96,7 @@ or:
 python -m audioqa.studio
 ```
 
-The studio keeps the V7 industrial layout and adds backend selection, native engine status, a performance panel, before/after metrics, and a benchmark viewer.
+Workspaces include Asset Manager, Offline Analysis, Audio Repair, Real-Time Monitor, DSP Processing Chain, Recording Sessions, Performance Monitor, and Agent Assistant.
 
 ## Command line
 
@@ -98,24 +107,32 @@ audioqa validate ./GameAudio --report report.json
 audioqa repair ./GameAudio --output ./FixedAudio
 audioqa backend
 audioqa tools
+audioqa devices --probe
+audioqa monitor --seconds 1 --rate 48000 --buffer 256
 audioqa benchmark --files 100
+audioqa benchmark-rt --seconds 1
 ```
+
+`audioqa monitor --hardware` opens a real device and fails with the backend error when none is present.
 
 ## Agent and MCP tools
 
-`audioqa tools` prints structured tool definitions. A language model must not edit raw audio. High-risk tools require `confirm=true`, write a copy, and revalidate. DSP still runs when no model is available. This tree has no LM Studio or DeepSeek module to reuse.
+`audioqa tools` prints structured tool definitions. A language model must not edit raw audio, enter the audio thread, skip validation, or start microphone recording without authorization. High-risk tools require `confirm=true`. DSP still runs when no model is available. This tree has no LM Studio or DeepSeek module to reuse.
 
 ## Tests
 
 ```bash
 python scripts/build_native.py
-./native/build/audioqa_native_tests
+python scripts/run_cpp_tests.py
 python -m pytest -q
 ```
+
+CI uses deterministic synthetic streams. Hardware tests stay separate and are skipped when no device is enumerated.
 
 ## Documentation
 
 - [Architecture](ARCHITECTURE.md)
+- [Real-time engine](REALTIME_ENGINE.md)
 - [Build](BUILD.md)
 - [DSP algorithms](DSP_ALGORITHMS.md)
 - [Benchmarks](BENCHMARKS.md)
@@ -126,4 +143,4 @@ python -m pytest -q
 
 ## Known limits
 
-Loudness is approximate, true peak is a 4x oversampling estimate, hum detection is spectral, native resampling is a windowed-sinc interpolator rather than a polyphase reference implementation, loop repair still needs listening, and chunked offline processing is not a real-time engine.
+Loudness is approximate, true peak is a 4x oversampling estimate offline and a block peak estimate in the live path, hum detection is spectral, native resampling is a windowed-sinc interpolator rather than a polyphase reference implementation, and loop repair still needs listening. Live end-to-end latency was not measured on this machine because no audio device was present. Buffer duration is not end-to-end latency.

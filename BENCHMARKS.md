@@ -37,3 +37,34 @@ Disk time and DSP time are reported separately. Each file is a 0.05 s WAV.
 - One machine and one process. Do not treat these numbers as cross-platform performance.
 - Native loudness and true peak are approximations, not certified meters.
 - Batch files are short generated WAV files, not a production library.
+
+# Real-time engine measurements
+
+These numbers were measured on the machine that generated this section. They are not estimates.
+
+- Machine: Linux-6.12.120+-x86_64-with-glibc2.39 | Python 3.12.3 | CPU count 4
+- Backend: miniaudio | host API: ALSA
+- Hardware present: False
+- Loopback supported: False
+
+Buffer duration is `buffer_frames / sample_rate`. It is not end-to-end latency.
+Software latency here is the engine buffer duration plus measured callback time.
+Measured end-to-end latency requires a loopback cable or hardware round trip and is not reported on this machine.
+
+No real audio device was enumerated. Hardware callback, underrun, and end-to-end numbers are omitted.
+Hardware probe: no real audio device is available
+
+## Synthetic stream, 48000 Hz
+
+| Buffer | Buffer duration ms | Callback P50 ms | Callback P95 ms | Callback P99 ms | Callback max ms | DSP ms | Software latency ms | CPU RSS KiB | Underruns | Overruns | Dropped frames | Callbacks |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 1.333 | 0.0006 | 0.0009 | 0.0025 | 0.0080 | 0.0004 | 1.334 | 104848 | 0 | 0 | 0 | 718 |
+| 128 | 2.667 | 0.0009 | 0.0026 | 0.0035 | 0.0136 | 0.0025 | 2.669 | 106048 | 0 | 0 | 0 | 368 |
+| 256 | 5.333 | 0.0017 | 0.0043 | 0.0061 | 0.0239 | 0.0017 | 5.335 | 105044 | 0 | 0 | 0 | 186 |
+| 512 | 10.667 | 0.0032 | 0.0066 | 0.0068 | 0.0071 | 0.0060 | 10.673 | 106056 | 0 | 0 | 0 | 94 |
+
+## Limits
+
+- Synthetic timings measure the processing callback, not a hardware round trip.
+- Hardware buffer sweeps run only when a real device opens at that size.
+- Loudness meters are uncertified approximations.

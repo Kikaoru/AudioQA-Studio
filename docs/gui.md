@@ -18,7 +18,13 @@ python -m audioqa.studio
 - Left: library tree and asset-type categories.
 - Center: asset table with name, format, sample rate, bit depth, channels, duration, loudness, peak, and status. Columns can be moved. Click a header to sort.
 - Right: inspector, findings, and audio profile.
-- Bottom: waveform, spectrum, transport with playback progress, loop analyzer, and task log.
+- Bottom: waveform, spectrum, transport with playback progress, loop analyzer, real-time monitor, processing chain, recording sessions, and task log.
+
+## Real-time monitor
+
+The Real-Time Monitor dock lists synthetic or real devices, sample rate, and buffer size. Start, pause, stop, probe, record, and game-monitor controls sit on the top row. The left side edits the live chain. The center draws the latest waveform, spectrum, waterfall, and vectorscope from engine snapshots. The right side shows input/output meters and the event log. GUI refresh runs on a timer and does not enter the audio callback.
+
+If the host enumerates no real device, the device list says so and hardware start prints the backend error.
 
 ## Typical workflow
 

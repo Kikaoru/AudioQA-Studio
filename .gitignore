@@ -45,6 +45,11 @@ credentials.json
 runs/
 data/demo_library/
 data/clean_ci/
+*.wav
+!tests/fixtures/**/*.wav
+
+# Local device config
+.audioqa/
 
 # Editors
 .idea/

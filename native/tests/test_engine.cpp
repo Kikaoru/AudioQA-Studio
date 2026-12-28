@@ -1,13 +1,17 @@
 #include "audioqa/analysis.hpp"
 #include "audioqa/fft.hpp"
 #include "audioqa/filters.hpp"
+#include "audioqa/lockfree_ring.hpp"
+#include "audioqa/realtime.hpp"
 #include "audioqa/repair.hpp"
 #include "audioqa/resample.hpp"
 #include "audioqa/streaming.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 using namespace audioqa;
@@ -79,6 +83,32 @@ int main() {
 
     AudioBuffer empty(1, 0);
     CHECK(peak_rms(empty).peak == 0.0);
+
+    LockFreeRingBuffer lf(8);
+    float in_lf[4] = {0.1f, 0.2f, 0.3f, 0.4f};
+    float out_lf[4] = {};
+    CHECK(lf.write(in_lf, 4) == 4);
+    CHECK(lf.read(out_lf, 4) == 4);
+    CHECK(std::abs(out_lf[3] - 0.4f) < 1e-6f);
+
+    auto devices = list_devices();
+    CHECK(devices.backend == "miniaudio");
+
+    RealtimeEngine engine;
+    StreamConfig cfg;
+    cfg.synthetic = true;
+    cfg.sample_rate = 48000;
+    cfg.channels = 1;
+    cfg.buffer_frames = 256;
+    CHECK(engine.start(cfg).empty());
+    ProcessorSlot gain;
+    gain.type = "gain";
+    gain.p0 = -6.0f;
+    engine.set_chain({gain});
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    auto meters = engine.meters();
+    CHECK(meters.peak > 0.01f);
+    engine.stop();
 
     if (g_fails) {
         std::cerr << g_fails << " checks failed\n";

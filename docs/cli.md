@@ -2,7 +2,7 @@
 
 Install the package, then use `audioqa`.
 
-V8 commands: `audioqa backend`, `audioqa tools`, `audioqa benchmark --files 100`, and `--backend auto|native|python`.
+V9 commands: `audioqa backend`, `audioqa tools`, `audioqa devices --probe`, `audioqa monitor --seconds 1`, `audioqa benchmark --files 100`, `audioqa benchmark-rt --seconds 1`, and `--backend auto|native|python`.
 
 ## Scan
 
@@ -52,6 +52,16 @@ audioqa engine wwise ./MyWwiseProject
 ```
 
 Unsupported proprietary files are listed with `"supported": false`.
+
+## Devices and monitoring
+
+```bash
+audioqa devices --probe
+audioqa monitor --seconds 1 --rate 48000 --buffer 256
+audioqa monitor --hardware --seconds 1
+```
+
+`devices` lists real inputs and outputs. Null devices are omitted. `--probe` tries to open the default device and prints the backend error when the open fails. `monitor` uses a synthetic stream unless `--hardware` is set. Hardware start fails when no real device is enumerated.
 
 ## Exit codes
 
