@@ -1,8 +1,3 @@
-#if defined(_WIN32) && !defined(NOMINMAX)
-// Keep windows.h (included by miniaudio) from redefining std::min and std::max.
-#define NOMINMAX
-#endif
-
 #include "audioqa/realtime.hpp"
 #include "audioqa/fft.hpp"
 

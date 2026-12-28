@@ -25,6 +25,8 @@ if(UNIX)
   target_link_libraries(audioqa_dsp PUBLIC pthread dl m)
 endif()
 if(WIN32)
+  # miniaudio includes windows.h. Do not replace std::min / std::max with macros.
+  target_compile_definitions(audioqa_dsp PRIVATE NOMINMAX)
   target_link_libraries(audioqa_dsp PUBLIC winmm ole32)
 endif()
 
